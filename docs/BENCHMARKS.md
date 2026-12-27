@@ -1,8 +1,24 @@
-# Stage 1 measurements
+# Mac hardware validation
+
+## SuperagentOS v0.6.1 on Apple silicon
+
+The test machine was an M4 Max running macOS 27.0. The disposable guest had four vCPUs, 4 GiB of RAM, a 40 GiB sparse disk and no network adapter. A temporary probe recorded monotonic timestamps around the app's VM start and authenticated VSOCK SSH readiness check on the unmodified Apple image. These are individual observations. They exclude downloading, verifying and cloning the template.
+
+| Start event | End event | Elapsed |
+| --- | --- | ---: |
+| First VM start, enrollment media attached | Authenticated SSH with writable `/work` | 3.943089 s |
+| VM start after shutdown, no enrollment media | Authenticated SSH with writable `/work` | 3.022795 s |
+| Restart request, including graceful shutdown | Authenticated SSH with writable `/work` | 3.976012 s |
+
+On both boots, `saos info` identified SuperagentOS 0.6.1. The guest had only the loopback interface. The VSOCK SSH socket was active, no systemd units had failed, and neither boot journal contained an ordering cycle. The 40 GiB disk provided 39.14 GiB of ext4 capacity for `/work`. The Agent Space example returned `5050` on both boots.
+
+The separate `--self-test --official` run downloaded the public v0.6.1 archive and manifest into an empty library. Both release digests matched. The 8,589,934,592-byte base occupied 884,129,792 bytes on APFS. After a restart and clean shutdown, the complete EFI system partition matched the verified base byte for byte. See the [test commands](../README.md#local-verification).
+
+## Historical Stage 1 measurements for v0.6.0
 
 Measured locally on 27 December 2026 on a Mac16,6, M4 Max, 16 cores, 128 GiB RAM, macOS 27.0 (26A428), APFS. Each machine used four vCPUs, 4 GiB RAM and a 40 GiB sparse disk. Swift 6.4 built a development binary without optimization. This is a small feasibility sample, with no control for filesystem caching or other host work.
 
-## Release and storage
+### Release and storage
 
 | Operation or artifact | Measured result |
 | --- | ---: |
@@ -21,7 +37,7 @@ Measured locally on 27 December 2026 on a Mac16,6, M4 Max, 16 cores, 128 GiB RAM
 
 Verification and conversion used monotonic time in [prepare.py](../scripts/prepare.py). Conversion measures the converter process only, excluding source copying, signature verification, metadata inspection and hashing. Clone timing covers `clonefile` only. Allocation is `st_blocks × 512` per file. APFS may share those blocks across clones. Summing those numbers overstates exclusive use. The filesystem total comes from `shutil.disk_usage('/work').total`, distinct from free space. A separate fallback test preserved a sparse hole and verified file contents in a 64 MiB plus one-byte fixture. APFS allocated the full initial 8 MiB fixture after closing it.
 
-## Native guest timings in seconds
+### Native guest timings in seconds
 
 | Trial | First console bytes | Linux init | Console pin | SSH ready | Clean stop | Guest CPU | Guest RAM in bytes |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -38,6 +54,6 @@ Every row used a modified clone. The independent and NAT trials predate restorat
 * Guest CPU uses two /proc/stat aggregate samples five seconds apart after a two-second settle. Idle plus I/O wait are excluded from busy ticks. Values are percentages of all four vCPUs rounded to 0.01%. A zero sample does not imply zero overhead. Guest RAM is MemTotal minus MemAvailable at the second sample. This is a short post-boot observation with a live SSH session.
 * A single macOS `ps` sample during the earlier first restart reported the VZ worker at 660,496 KiB RSS and the launcher at 20,752 KiB, both at 0.0% CPU. RSS does not measure total VM footprint. No sustained host idle or memory-pressure benchmark was run.
 
-## Controls
+### Controls
 
 Stock stopped cleanly in 0.942 s after an observation window of 24.651 s. The console-only trial explicitly refused the seed at 2.926 s. The final wrong-digest trial rejected it at 2.913 s and stopped cleanly in 0.915 s. None reached authenticated SSH.

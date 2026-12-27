@@ -4,10 +4,11 @@ Use a private channel to report vulnerabilities to Superagentic AI. Include the 
 
 ## Before running a guest
 
-- Obtain the archive and checksum file directly from a trusted OS release. The Mac app verifies both SHA-256 values. Replacing both files can defeat a checksum-only check. The preview has no independent release signing key.
+- The public download checks both SHA-256 values against the release digests embedded in the app. Local imports rely on the manifest you select. Obtain both files directly from a trusted OS release.
 - Use **Offline** for untrusted work. The guest has no NIC in this mode. The host still initiates management over VSOCK. **Online** adds Apple NAT, which can permit access to Mac services and the LAN.
 - Assume the guest can obtain root and control its entire console and terminal output. Virtualization and terminal emulation have a residual attack surface. The app configures no directory shares, host TCP listeners, SSH agent forwarding, automatic clipboard transfer or credential broker.
-- Machine keys are unencrypted files in owner-only directories. Protect the Mac login, local storage, Trash and all backups. A process running as the same Mac user could alter these files. The preview is ad-hoc signed and has not been notarized.
+- Machine keys are unencrypted files in owner-only directories. Protect the Mac login, local storage, Trash and all backups. A process running as the same Mac user could alter these files.
+- The v0.1.0 distribution DMG uses Developer ID signing and Apple notarization. The app has Hardened Runtime and the virtualization entitlement. Local builds from `scripts/app.sh` use ad-hoc signing.
 
 ## When enrollment or authentication fails
 

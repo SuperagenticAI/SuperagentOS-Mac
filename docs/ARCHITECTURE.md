@@ -19,14 +19,14 @@ The SwiftUI manager owns local machines and SSH terminals. SuperagentOS owns age
 
 The OS source at `3644757` supersedes the [Stage 1 candidate patch](OS-CHANGES.md). Its `build/disk.sh` creates a separate 8 GiB ARM64 GPT disk with an Apple EFI loader using `console=hvc0`. Its `seed.sh` accepts an Apple virtual USB seed only on the fresh template path, at `/dev/sda`, with exactly one matching label and `RM=0 RO=1 TRAN=usb SIZE=8388608`. The guest gates the VSOCK socket on enrollment and firewall setup. This version does not take a seed digest on the kernel command line. The Mac checks the seed contents against the generated public key and attaches the disk read-only.
 
-The expected pair is `superagentos-0.6.1-arm64-apple.raw.gz` and `superagentos-0.6.1-arm64-apple.sha256`. The manifest must include one unambiguous SHA-256 each for the archive and the expanded `.raw`. The private build can be imported locally. Automatic download assumes the files will be published directly under the OS repository's GitHub release tag `v0.6.1`. Publication and first boot on that artifact require independent verification.
+The app fetches `superagentos-0.6.1-arm64-apple.raw.gz` and `superagentos-0.6.1-arm64-apple.sha256` from [v0.6.1](https://github.com/SuperagenticAI/SuperagentOS/releases/tag/v0.6.1). The manifest must include one unambiguous SHA-256 each for the archive and the expanded `.raw`. For automatic downloads the app requires both to match the embedded release values. Local imports use the selected manifest.
 
 1. Read the manifest. For downloads use an ephemeral URL session and show transferred bytes. Take a private snapshot of the archive and verify its SHA-256.
 2. Inflate one gzip member with zlib. Require its end marker, CRC and complete input consumption. Stop at the 8 GiB bound. Skip zero blocks in 64 KiB slices, then truncate to the exact logical length to preserve trailing holes.
 3. Check disk size, GPT signature and expanded SHA-256. Protect the base read-only and atomically update the selected image record. Checksum failures and canceled expansion leave the previous selection intact.
 4. APFS-clone the selected base into a staging directory, with a sparse copy fallback. Recheck the entire clone digest, extend its logical capacity, generate a fresh Ed25519 key pair and create the seed. Publish the complete directory by rename. The Apple RAW path leaves the entire original disk prefix untouched. The guest grows its filesystem on first boot.
 
-The frozen v0.6.0 workaround is confined to the Stage 1 command-line tool and a debug-only preview branch guarded by the exact base digest. It never runs for a gzip import. Remove the legacy preview and `Experiment.swift` offsets when the official Apple artifact is validated. The optimized app excludes them.
+The v0.6.0 preview and fixed-offset compatibility edits have been retired. The manager ignores an older cached template when creating new machines. Existing machine disks and identities remain available.
 
 ## Persistence
 
@@ -51,4 +51,4 @@ The terminal uses the plain SwiftTerm view and a separate PTY process. It passes
 
 ## Validation scope
 
-The [debug test](../App/SelfTest.swift) runs in an isolated temporary library. The [full-size import fixture](../App/ImportFixture.swift) exercises storage without a guest. Terminal coverage includes input, the color environment, remote PTY resize and split OSC 52 sequences. The actual v0.6.1 boot, public download, individual third-party terminal programs, end-to-end GUI actions and the full macOS deployment range still require testing. Stage 1 includes one measured NAT run. Stage 2 automated tests are offline.
+The [debug test](../App/SelfTest.swift) runs in an isolated temporary library. The [full-size import fixture](../App/ImportFixture.swift) exercises storage without a guest. Terminal coverage includes input, truecolor, remote PTY resize and split OSC 52 sequences. The [M4 Max validation](BENCHMARKS.md) covers the live public download, EFI, offline VSOCK SSH, setup and persistence. The full range of supported macOS versions and third-party clients has not been tested. Only the historical Stage 1 test used NAT.
