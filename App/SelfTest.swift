@@ -87,6 +87,16 @@
         func send(_ line: String) {
           terminal.send(source: view, data: Array((line + "\r").utf8)[...])
         }
+        func checkRGB(_ context: String) async throws {
+          send("printf '\\033[38;2;18;127;213mQ\\033[0m\\n'")
+          try await wait("\(context) 24-bit foreground", seconds: 4) {
+            view.terminalContentSnapshot(region: .viewport)?.rows.contains { row in
+              row.cells.contains {
+                $0.text == "Q" && $0.attribute.fg == .trueColor(red: 18, green: 127, blue: 213)
+              }
+            } == true
+          }
+        }
         try await Task.sleep(for: .seconds(1))
         send("printf 'CHECK_%s_%s\\n' \"$TERM\" \"$COLORTERM\"; stty size")
         try await wait("terminal truecolor environment") { shows("CHECK_xterm-256color_truecolor") }
@@ -97,9 +107,33 @@
         let size = terminal.getWindowSize()
         send("printf 'GRID_%s\\n' \"$(stty size)\"")
         try await wait("SSH PTY window size") { shows("GRID_\(size.ws_row) \(size.ws_col)") }
+        try await checkRGB("SwiftTerm")
         print(
           "PASS SwiftTerm input, truecolor and SSH resize \(before.ws_col) → \(size.ws_col) columns"
         )
+        send("saos setup")
+        try await wait("saos setup menu") { shows("Leave setup without changes") }
+        send("skip")
+        try await wait("saos setup exit") { shows("Setup skipped.") }
+        print("PASS interactive saos setup and skip")
+        send("tmux -T RGB -L saos-test new-session -s smoke")
+        try await wait("tmux session") {
+          view.terminalInputStateSnapshot()?.isAlternateBuffer == true
+        }
+        terminal.window.setContentSize(NSSize(width: 890, height: 510))
+        try await wait("tmux resize") { terminal.getWindowSize().ws_col != size.ws_col }
+        try await Task.sleep(for: .milliseconds(400))
+        let resized = terminal.getWindowSize()
+        send("printf 'PANE_%s\\n' \"$(stty size)\"")
+        // The default tmux status line occupies one row.
+        try await wait("tmux PTY size") { shows("PANE_\(resized.ws_row - 1) \(resized.ws_col)") }
+        try await checkRGB("tmux -T RGB")
+        send("exit")
+        try await wait("return from tmux") {
+          view.terminalInputStateSnapshot()?.isAlternateBuffer == false
+        }
+        print(
+          "PASS tmux -T RGB resize \(size.ws_col) → \(resized.ws_col) columns and exact 24-bit RGB")
         let count = NSPasteboard.general.changeCount
         view.feed(text: "\u{1b}]52;c;")
         view.feed(text: "dGVzdA==\u{7}\u{1b}]52;c;?\u{1b}\\")
@@ -122,6 +156,24 @@
           saved.count == 1 && saved[0].provisioning == .ready && saved[0].id == item.id,
           "State lost")
         print("PASS persistent rename, seedless restart and clean shutdown")
+        if CommandLine.arguments.contains("--test-stall") {
+          item.start()
+          try await wait("disposable recovery boot") { item.power == .running }
+          // Simulate a guest ignoring ACPI by entering the ordinary wait without sending it.
+          // Only this disposable test library ever exercises a forced power cut.
+          item.awaitShutdown()
+          item.forceStop()
+          try check(item.power == .stopping && !item.canForceStop, "Early Force Stop allowed")
+          print("Waiting for the 45-second graceful shutdown deadline")
+          try await wait("Force Stop availability", seconds: 50) { item.canForceStop }
+          try await render(
+            MachineDetail(item: item, workspace: workspace), "stalled", width: 590, height: 540)
+          item.forceStop()
+          item.forceStop()
+          try await wait("VZ forced shutdown") { item.power == .stopped }
+          try check(!item.canForceStop && item.issue == nil, "Stale Force Stop state")
+          print("PASS stalled shutdown, forced power off and recovery")
+        }
         let fixtureTrash = Library.home.appending(path: "TestTrash")
         try Library.delete(item.machine) {
           try FileManager.default.moveItem(at: $0, to: fixtureTrash)

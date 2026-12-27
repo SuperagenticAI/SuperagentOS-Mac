@@ -15,6 +15,7 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
 {
   @Published private(set) var machine: Machine
   @Published private(set) var power: Power = .stopped
+  @Published private(set) var canForceStop = false
   @Published private(set) var stage = ""
   @Published private(set) var since = Date()
   @Published var issue: String?
@@ -250,18 +251,54 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
     }
     do {
       try vm.requestStop()
-      terminal?.window.close()
-      power = .stopping
-      stage = restartRequested ? "Stopping before restart" : "Shutting down safely"
-      since = Date()
-      timeout?.cancel()
-      timeout = Task { [weak self] in
-        try? await Task.sleep(for: .seconds(45))
-        if !Task.isCancelled && self?.power == .stopping {
-          self?.issue = "The guest has not shut down. It is still running and its disk is locked."
-        }
-      }
+      awaitShutdown()
     } catch { issue = "Could not request a clean shutdown. \(error.localizedDescription)" }
+  }
+
+  func awaitShutdown() {
+    guard power == .running || power == .starting else { return }
+    terminal?.window.close()
+    power = .stopping
+    stage = restartRequested ? "Stopping before restart" : "Shutting down safely"
+    since = Date()
+    timeout?.cancel()
+    let generation = boot
+    timeout = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(45))
+      guard !Task.isCancelled, let self, self.boot == generation, self.power == .stopping
+      else { return }
+      self.stage = "Waiting for shutdown"
+      self.issue = "The guest hasn’t shut down. You can keep waiting or force it to stop."
+      self.canForceStop = true
+    }
+  }
+
+  // Called only after explicit confirmation. Keep the lock until VZ confirms a terminal state.
+  func forceStop() {
+    guard canForceStop, power == .stopping, let vm else { return }
+    guard vm.canStop else {
+      issue = "The virtual machine is changing state. Wait for shutdown to finish or try again."
+      return
+    }
+    canForceStop = false
+    restartRequested = false
+    issue = nil
+    stage = "Forcing shutdown"
+    let generation = boot
+    vm.stop { [weak self] error in
+      guard let self, self.boot == generation, let current = self.vm else { return }
+      if let error, current.state != .stopped {
+        if current.state == .error {
+          self.finished(error.localizedDescription)
+          return
+        }
+        self.stage = "Waiting for shutdown"
+        self.issue = "Force Stop failed. \(error.localizedDescription)"
+        self.canForceStop = true
+        return
+      }
+      self.finished(nil)
+    }
   }
 
   func cancelRestart() { restartRequested = false }
@@ -269,6 +306,8 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
   private func finished(_ error: String?) {
     let restart = restartRequested && error == nil
     restartRequested = false
+    if canForceStop { issue = nil }
+    canForceStop = false
     boot = UUID()
     timeout?.cancel()
     terminal?.window.close()
@@ -284,8 +323,12 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
     if restart { start() }
   }
 
-  func guestDidStop(_ virtualMachine: VZVirtualMachine) { finished(nil) }
+  func guestDidStop(_ virtualMachine: VZVirtualMachine) {
+    guard virtualMachine === vm else { return }
+    finished(nil)
+  }
   func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
+    guard virtualMachine === vm else { return }
     finished(error.localizedDescription)
   }
 }

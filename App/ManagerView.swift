@@ -143,6 +143,7 @@ struct MachineDetail: View {
   @State private var proposed = ""
   @State private var renaming = false
   @State private var deleting = false
+  @State private var confirmingForceStop = false
   var record: Machine { item.machine }
 
   var body: some View {
@@ -203,6 +204,9 @@ struct MachineDetail: View {
             Elapsed(start: item.since)
             Spacer()
             if item.power == .starting { Button("Cancel") { item.stop() } }
+            if item.canForceStop {
+              Button("Force Stop…", role: .destructive) { confirmingForceStop = true }
+            }
           }
         }.controlSize(.large)
         if let issue = item.issue {
@@ -240,6 +244,17 @@ struct MachineDetail: View {
           .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
         }
       }.frame(maxWidth: 710).padding(34).frame(maxWidth: .infinity)
+    }
+    .onChange(of: item.canForceStop) { _, available in
+      if !available { confirmingForceStop = false }
+    }
+    .alert("Force stop “\(record.name)”?", isPresented: $confirmingForceStop) {
+      Button("Keep Waiting", role: .cancel) {}
+      Button("Force Stop", role: .destructive) { item.forceStop() }
+    } message: {
+      Text(
+        "This cuts power immediately. Unsaved work may be lost and the machine’s disk could be damaged. Any pending restart will be canceled."
+      )
     }
     .alert("Rename Machine", isPresented: $renaming) {
       TextField("Machine name", text: $proposed)

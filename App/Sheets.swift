@@ -51,16 +51,22 @@ struct CreateSheet: View {
           imageChoice
         }
         Section("Resources") {
-          Stepper("Virtual CPUs", value: $spec.cpus, in: 1...NewMachine.cpuLimit)
-            .accessibilityValue("\(spec.cpus)")
-            .overlay(alignment: .trailing) {
-              Text("\(spec.cpus)").monospacedDigit().padding(.trailing, 32)
+          Stepper(value: $spec.cpus, in: 1...NewMachine.cpuLimit) {
+            HStack {
+              Text("Virtual CPUs")
+              Spacer()
+              Text("\(spec.cpus)").monospacedDigit().foregroundStyle(.secondary)
             }
-          Stepper("Memory", value: $spec.memoryGiB, in: 2...NewMachine.memoryLimit, step: 2)
-            .accessibilityValue("\(spec.memoryGiB) GiB")
-            .overlay(alignment: .trailing) {
-              Text("\(spec.memoryGiB) GiB").monospacedDigit().padding(.trailing, 32)
+          }
+          .accessibilityLabel("Virtual CPUs").accessibilityValue("\(spec.cpus)")
+          Stepper(value: $spec.memoryGiB, in: 2...NewMachine.memoryLimit, step: 2) {
+            HStack {
+              Text("Memory")
+              Spacer()
+              Text("\(spec.memoryGiB) GiB").monospacedDigit().foregroundStyle(.secondary)
             }
+          }
+          .accessibilityLabel("Memory").accessibilityValue("\(spec.memoryGiB) GiB")
           Picker("Disk capacity", selection: $spec.diskGiB) {
             ForEach([40, 64, 128, 256], id: \.self) { Text("\($0) GiB").tag($0) }
           }

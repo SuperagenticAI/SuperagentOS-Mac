@@ -139,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     Task {
       for _ in 0..<240 {
+        if let stalled = live.first(where: \.canForceStop) {
+          self.workspace.selection = stalled.id
+          self.workspace.quitting = false
+          sender.reply(toApplicationShouldTerminate: false)
+          return
+        }
         if self.workspace.work == nil && live.allSatisfy({ $0.power == .stopped }) {
           sender.reply(toApplicationShouldTerminate: true)
           return
