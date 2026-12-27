@@ -6,7 +6,13 @@
 
 Bring your own intelligence. Give it a better Agent Experience.
 
+*The Mac app is in [alpha](#state-of-the-app).*
+
 Run persistent ARM64 [SuperagentOS](https://github.com/SuperagenticAI/SuperagentOS) machines on Apple Silicon. The native SwiftUI manager uses Apple Virtualization.framework and an integrated SwiftTerm terminal. Each guest gets a private disk, EFI state and SSH identity.
+
+[Watch Launch Film (0:56)](https://www.youtube.com/watch?v=ytpyPU6Zjn8) · [Download for Mac](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/latest) · [macOS guide](docs/mac.md)
+
+[![Watch the official SuperagentOS launch film on YouTube](https://img.youtube.com/vi/ytpyPU6Zjn8/maxresdefault.jpg)](https://www.youtube.com/watch?v=ytpyPU6Zjn8)
 
 **Mac app v0.1.0 · SuperagentOS v0.6.1.** Choose **Create Machine** and **Create & Start**. The Mac automatically downloads the [official Apple ARM64 image](https://github.com/SuperagenticAI/SuperagentOS/releases/tag/v0.6.1) and checksums without a GitHub account. It verifies the archive and expanded disk, then boots the guest with networking off by default.
 
@@ -91,3 +97,7 @@ Machine data lives under `~/Library/Application Support/SuperagentOS/`. Replacin
 - [Changelog](CHANGELOG.md) · [Development policy](CONTRIBUTING.md)
 
 Original code is licensed under [Apache 2.0](LICENSE). [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) is pinned to 1.99.6 under the [MIT license](Assets/SwiftTerm-LICENSE.txt). The OS and its packages carry their own notices.
+
+## State of the App
+
+The Mac app is in alpha. You can create persistent machines, connect offline and resume work after a restart. For now, use it for development and testing. Before upgrading, stop your machines and [back up their data](#storage-and-project-notes).
