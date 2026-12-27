@@ -1,68 +1,143 @@
-<img src="Assets/SuperagentOS.svg" alt="SuperagentOS" width="82">
+<p align="center">
+  <img src="Assets/SuperagentOS.svg" width="76" alt="">
+</p>
 
-# SuperagentOS
+<h1 align="center">SuperagentOS</h1>
 
-*The Agent Operating System for Recursive Intelligence.*
+<p align="center">
+  <strong>The Agent Operating System for Recursive Intelligence.</strong>
+</p>
 
-Bring your own intelligence. Give it a better Agent Experience.
+<p align="center">
+  Run a headless Linux environment for coding agents on your Mac.<br>
+  Work offline in the built-in terminal and keep your projects across restarts.
+</p>
 
-*The Mac app is in [alpha](#state-of-the-app).*
+<p align="center">
+  <sub><a href="#state-of-the-app">Mac app v0.1.0 · Alpha</a> &nbsp;·&nbsp; SuperagentOS v0.6.1 &nbsp;·&nbsp; Apple silicon &nbsp;·&nbsp; macOS 14 or later</sub>
+</p>
 
-Run persistent ARM64 [SuperagentOS](https://github.com/SuperagenticAI/SuperagentOS) machines on Apple Silicon. The native SwiftUI manager uses Apple Virtualization.framework and an integrated SwiftTerm terminal. Each guest gets a private disk, EFI state and SSH identity.
+<p align="center">
+  <a href="https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.1.0/SuperagentOS-0.1.0-arm64.dmg"><strong>Download for Mac</strong></a> &nbsp;·&nbsp;
+  <a href="https://www.youtube.com/watch?v=ytpyPU6Zjn8"><strong>▶ Watch Launch Film (0:56)</strong></a> &nbsp;·&nbsp;
+  <a href="docs/mac.md">macOS guide</a> &nbsp;·&nbsp;
+  <a href="https://superagenticai.github.io/SuperagentOS/">OS documentation</a>
+</p>
 
-[Watch Launch Film (0:56)](https://www.youtube.com/watch?v=ytpyPU6Zjn8) · [Download for Mac](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/latest) · [macOS guide](docs/mac.md)
-
-[![Watch the official SuperagentOS launch film on YouTube](https://img.youtube.com/vi/ytpyPU6Zjn8/maxresdefault.jpg)](https://www.youtube.com/watch?v=ytpyPU6Zjn8)
-
-**Mac app v0.1.0 · SuperagentOS v0.6.1.** Choose **Create Machine** and **Create & Start**. The Mac automatically downloads the [official Apple ARM64 image](https://github.com/SuperagenticAI/SuperagentOS/releases/tag/v0.6.1) and checksums without a GitHub account. It verifies the archive and expanded disk, then boots the guest with networking off by default.
-
-On an M4 Max, an offline guest reached authenticated VSOCK SSH in **3.94 s on first boot** and **3.02 s on restart** from VM start. A full restart including shutdown took **3.98 s**. These [measurements](docs/BENCHMARKS.md) exclude download and disk preparation.
-
-[Follow the illustrated macOS guide](docs/mac.md) to create an offline machine and verify that a Python project survives a restart.
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=ytpyPU6Zjn8"><img src="https://img.youtube.com/vi/ytpyPU6Zjn8/maxres1.jpg" width="820" alt="Play the SuperagentOS launch film on YouTube (56 seconds)"></a>
+</p>
 
 ## Install on Apple silicon
 
-Use macOS 14 or later. For a packaged build, get the DMG and matching checksum from [Mac releases](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases). Run the following in the download folder, then drag **SuperagentOS** to **Applications** and eject the disk image.
+The [Mac app](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/tag/v0.1.0) is signed with Developer ID and notarized by Apple. It downloads the [Linux image](https://github.com/SuperagenticAI/SuperagentOS/releases/tag/v0.6.1) separately when you create your first machine.
+
+1. Download the [DMG](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.1.0/SuperagentOS-0.1.0-arm64.dmg) and its [SHA-256 checksum](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.1.0/SuperagentOS-0.1.0-arm64.dmg.sha256) into the same folder.
+2. Open Terminal in that folder. This command opens the disk image if the checksum matches.
+
+   ```sh
+   shasum -a 256 -c SuperagentOS-0.1.0-arm64.dmg.sha256 && open SuperagentOS-0.1.0-arm64.dmg
+   ```
+
+3. Drag **SuperagentOS** into **Applications**, eject the disk image and open the app.
+
+## Create a machine
+
+1. Choose **Create Machine** (⌘N) and enter a name. Start with **4 virtual CPUs**, **4 GiB of memory** and a **40 GiB sparse disk** if your Mac supports them.
+2. Leave **Offline** selected and choose **Create & Start**. Your Mac needs internet access for the first download. The guest stays offline throughout. No GitHub account is required.
+3. When the machine shows **Running**, choose **Connect** to open the integrated terminal.
+
+| Machine manager | Guest terminal |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/manager-dark.png"><img src="docs/screenshots/manager-light.png" alt="Running ARM64 machine with no network adapter and a Connect button"></picture> | ![The saos setup menu in the integrated terminal](docs/screenshots/setup.png) |
+
+### Try a persistent Agent Space
+
+Create a workspace in `/work` and run a small Python program in the guest terminal. This example works offline without a model account.
 
 ```sh
-shasum -a 256 -c SuperagentOS-0.1.0-arm64.dmg.sha256 && open SuperagentOS-0.1.0-arm64.dmg
+saos space create demo && printf 'print(sum(range(101)))\n' > /work/demo/total.py
+python3 /work/demo/total.py
 ```
 
-## Build and open
+The program prints **5050**. Choose **Restart**, reconnect and run just the last command. A second **5050** confirms that the file survived the restart.
 
-Use an Apple Silicon Mac with Xcode and Swift 6.2 or newer. The deployment target is macOS 14. The first build needs access to the pinned Swift packages.
+Run `saos space list` to find your projects or `saos setup` to explore optional coding agents. See the [illustrated walkthrough](docs/mac.md) for terminal sessions, image imports and troubleshooting.
+
+## How the Mac app works
+
+The SwiftUI app uses Apple’s Virtualization framework to boot ARM64 Linux. Each machine has its own writable disk, EFI state and SSH identity. The integrated SwiftTerm terminal connects over a virtual socket (VSOCK), so SSH works without a network adapter or a listening TCP port on your Mac.
+
+| Network mode | Guest connectivity | Choose it for |
+| --- | --- | --- |
+| **Offline** (default) | No network adapter. The terminal still works. | Local code, tests and installed tools |
+| **Online · NAT** | Apple NAT allows outbound connections. The guest may reach services on your Mac and LAN. | Package downloads and hosted models |
+
+Choose the network mode when creating a machine. The app disables host directory sharing, SSH agent forwarding and guest clipboard requests, including OSC 52. Read the [security notes](SECURITY.md) before running untrusted work.
+
+### Boot performance
+
+The [M4 Max test](docs/BENCHMARKS.md) used the offline configuration above. Each measurement ends when SSH authentication succeeds and the guest can write to `/work`.
+
+| Operation | Time to ready |
+| --- | ---: |
+| First boot, including key enrollment | 3.94 s |
+| Boot after shutdown | 3.02 s |
+| Full restart, including graceful shutdown | 3.98 s |
+
+These individual measurements exclude downloading, verifying and preparing the disk.
+
+<details>
+<summary><strong>Image verification and local imports</strong></summary>
+
+For automatic downloads, the app checks the compressed archive and expanded 8 GiB disk against two pinned SHA-256 digests. It skips zero-filled blocks during expansion, preserves the original EFI executable and caches a read-only base for new machines. Changing the base leaves existing machines intact.
+
+To download in advance, choose **Import Image…** (⇧⌘I) and **Download**. For a local import, place the following pair together and select the gzip file.
+
+- `superagentos-0.6.1-arm64-apple.raw.gz`
+- `superagentos-0.6.1-arm64-apple.sha256` with digests for the archive and expanded disk
+
+Local imports trust the supplied checksum file. Obtain both files from a trusted source. See the [image contract](docs/ARCHITECTURE.md).
+
+</details>
+
+<details>
+<summary><strong>Terminal sessions, shutdown and storage</strong></summary>
+
+Closing the terminal disconnects SSH and leaves the machine running. Use `tmux -T RGB new -s demo` for a truecolor session and `tmux -T RGB attach -t demo` to reconnect. Restarting Linux ends the session and preserves files on disk.
+
+Use **Stop** or **Restart** for a graceful shutdown. After 45 seconds, the app offers **Force Stop…**. Confirming cuts power and cancels any pending restart. Unsaved work may be lost and the disk can be damaged.
+
+Machine data lives under `~/Library/Application Support/SuperagentOS/Machines/`. Stop a machine before backing up its entire directory. Protect backups because they include private keys.
+
+Use the **…** menu to rename a machine. To delete one, stop it and confirm **Move to Trash**. Its keys and disk remain in Trash until removed. Uninstalling the app leaves your machines in place.
+
+</details>
+
+## Build from source
+
+Use Xcode with Swift 6.2 or later on Apple silicon. The first build downloads the pinned Swift packages.
 
 ```sh
+git clone https://github.com/SuperagenticAI/SuperagentOS-Mac.git
+cd SuperagentOS-Mac
 scripts/app.sh
 open dist/SuperagentOS.app
 ```
 
-The script renders the icon from the official recursive A, builds the bundle, signs it locally and verifies the virtualization entitlement. Running the bare SwiftPM executable skips those steps. For an optimized local build without the debug test harness, run `scripts/app.sh release`. The bundle is in `dist/release/`.
+The script builds the app bundle, renders its icon, signs locally and verifies the virtualization entitlement. Use `scripts/app.sh release` for an optimized bundle in `dist/release/` without the debug test harness.
 
-To package that build, run `scripts/package.sh`. It uses local ad-hoc signing unless you set `DEVELOPER_ID_APPLICATION` to a Developer ID Application certificate fingerprint. Packaging leaves notarization and publication to the release manager. After stapling a notarization ticket, regenerate the DMG checksum in `dist/release/` before distributing the files.
+<details>
+<summary><strong>Package a DMG</strong></summary>
 
-## Create a machine
+Run `scripts/package.sh`. The script uses ad hoc signing unless `DEVELOPER_ID_APPLICATION` contains a Developer ID Application certificate fingerprint. The release manager handles notarization and publication. After stapling the notarization ticket, regenerate the DMG checksum before distribution.
 
-1. Choose **Create Machine** (⌘N). Give it a name, set CPUs, RAM and disk capacity, and select a network mode. The defaults are 4 CPUs, 4 GiB RAM and a 40 GiB sparse disk when the Mac supports them.
-2. Keep **Offline** for a guest with no network adapter. The built-in terminal works over VSOCK. Optional packages and cloud providers generally require internet access. **Online** uses Apple NAT and may reach services on your Mac and LAN. Choose the network mode at creation.
-3. Choose **Create & Start**. Progress covers image preparation, first boot, enrollment and SSH authentication. Choose **Connect** when the machine is running. Try `saos space list` and `cd /work` in the guest.
-4. Close the terminal to disconnect. The guest keeps running while the app is active. Use **Stop** or **Restart** for a graceful shutdown. Quitting with running machines asks for confirmation and waits for shutdown. After 45 seconds the manager offers **Force Stop…** and cancels a pending quit. Confirming cuts power immediately and cancels any restart. This can lose unsaved work or damage the disk.
-5. Use the machine’s **…** menu to rename it. To delete a stopped machine, confirm **Move to Trash**. Its keys and disk remain in Trash until removed there.
+</details>
 
-For truecolor, start the guest multiplexer with `tmux -T RGB`. The default tmux session may reduce colors to its indexed palette.
+### Local verification
 
-### Choose an image
-
-The app reuses the most recently verified compatible base. Changing it leaves existing machines alone. The first automatic download needs internet access on the Mac. The guest can stay offline. To fetch the image in advance, choose **Import Image…** (⇧⌘I) and **Download**.
-
-For a local import, place these two files in the same directory, open **Import Image…** and choose the gzip file. The app reads the accompanying checksum file or prompts for it.
-
-- `superagentos-0.6.1-arm64-apple.raw.gz`
-- `superagentos-0.6.1-arm64-apple.sha256` with entries for both the archive and the expanded RAW disk
-
-Automatic downloads must match the two SHA-256 values pinned in the app. The importer expands the 8 GiB RAW disk sparsely and leaves the supplied EFI executable intact. Local imports trust the selected manifest, so obtain both files from a trusted source.
-
-## Local verification
+<details>
+<summary><strong>Run the tests and refresh screenshots</strong></summary>
 
 ```sh
 swift test --disable-automatic-resolution
@@ -72,32 +147,21 @@ scripts/app.sh debug
 dist/SuperagentOS.app/Contents/MacOS/SuperagentOS --self-test --official
 ```
 
-Run `dist/SuperagentOS.app/Contents/MacOS/SuperagentOS --self-test --test-import` for a separate, nonbooting test. It generates an 8 GiB logical fixture, verifies both digests, checks hole preservation and compares the full original disk prefix after the clone grows to 40 GiB.
+The debug self-test uses a temporary library and a disposable guest without a network adapter. It checks image verification, sparse storage, EFI integrity, enrollment, SSH, terminal resizing, clipboard denial, project persistence, rename, restart, stop and guarded deletion.
 
-The live test requires the debug bundle. With `--official` it starts with an empty temporary library, downloads the public image and checks sparse allocation and EFI partition integrity. It tests enrollment, SSH, terminal resize, clipboard denial, the guide’s persistent Python example, rename, restart, stop and guarded removal. To use local files instead, replace `--official` with `--apple-image /path/to/superagentos-0.6.1-arm64-apple.raw.gz` and keep the matching checksum file beside it. The guest never has a NIC.
+- Replace `--official` with `--apple-image /path/to/superagentos-0.6.1-arm64-apple.raw.gz` to use a local image and matching checksum file.
+- Replace `--official` with `--test-import` to test sparse extraction and disk growth from 8 GiB to 40 GiB without booting.
+- Append `--test-stall` to simulate a stalled shutdown and test forced recovery after 45 seconds. Check the confirmation dialog manually.
+- Append `--render-layouts --render-setup` to capture the interface and setup terminal. Review `.build/screenshots/` before updating [the guide images](docs/screenshots/).
 
-Append `--test-stall` to the live test to exercise shutdown recovery. It simulates an unanswered power request, waits 45 seconds, and calls the actual forced stop API on the disposable VM only. The interactive confirmation dialog requires a manual check.
+</details>
 
-### Refresh the guide screenshots
+## Project resources
 
-The following command renders light and dark SwiftUI views and captures the initial `saos setup` screen from the disposable guest. Terminal capture requires the pinned public image.
-
-```sh
-dist/SuperagentOS.app/Contents/MacOS/SuperagentOS --self-test --official --render-layouts --render-setup
-```
-
-Review the output in `.build/screenshots/` before copying the welcome, create and manager pairs and `setup.png` into [docs/screenshots](docs/screenshots/). Keep `docs/mac.md` and its `screenshots/` directory together when sharing the guide. The image fragments select the matching theme on GitHub and in Material for MkDocs.
-
-## Storage and project notes
-
-Machine data lives under `~/Library/Application Support/SuperagentOS/`. Replacing or removing the application leaves it intact. Stop machines before backing up their complete directories. Protect backups as sensitive material.
-
-- [Architecture and image contract](docs/ARCHITECTURE.md) · [Security and reporting](SECURITY.md)
-- [Feasibility](docs/FEASIBILITY.md) · [Benchmarks](docs/BENCHMARKS.md) · [Stage 1 security evidence](docs/SECURITY.md) · [Historical OS proposal](docs/OS-CHANGES.md)
-- [Changelog](CHANGELOG.md) · [Development policy](CONTRIBUTING.md)
-
-Original code is licensed under [Apache 2.0](LICENSE). [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) is pinned to 1.99.6 under the [MIT license](Assets/SwiftTerm-LICENSE.txt). The OS and its packages carry their own notices.
+- **Design** · [Core OS](https://github.com/SuperagenticAI/SuperagentOS) · [Architecture](docs/ARCHITECTURE.md) · [Feasibility](docs/FEASIBILITY.md) · [Security evaluation](docs/SECURITY.md) · [Original OS proposal](docs/OS-CHANGES.md)
+- **Releases** · [Mac downloads](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases) · [Changelog](CHANGELOG.md) · [Development policy](CONTRIBUTING.md)
+- **Licensing** · [Apache 2.0](LICENSE) for the Mac app · [MIT](Assets/SwiftTerm-LICENSE.txt) for [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99.6. The OS and its packages carry their own notices.
 
 ## State of the App
 
-The Mac app is in alpha. You can create persistent machines, connect offline and resume work after a restart. For now, use it for development and testing. Before upgrading, stop your machines and [back up their data](#storage-and-project-notes).
+The Mac app is in **alpha**. Use it for development and testing. Back up important machine directories before upgrading and [report security issues privately](SECURITY.md).
