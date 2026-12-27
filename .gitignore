@@ -11,3 +11,12 @@
 id_ed25519*
 known_hosts
 __pycache__/
+.swiftpm/
+*.app/
+*.raw.gz
+*.dmg
+*.xcuserstate
+xcuserdata/
+**/Machines/
+**/Images/
+/dist/

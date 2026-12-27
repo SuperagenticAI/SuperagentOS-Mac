@@ -57,15 +57,67 @@ private func pump(_ input: Int32, _ output: Int32) {
   shutdown(output, SHUT_WR)
 }
 
-func ssh(_ m: Machine, socket guest: Int32, command: String, negative: Bool = false) throws
-  -> SSHResult
-{
-  let path = root.appending(path: UUID().uuidString)
-  let server = try listenOnce(path)
-  defer {
+func sshArguments(_ path: URL, known: String = "known", interactive: Bool) -> [String] {
+  let options = [
+    "ProxyCommand=/usr/bin/nc -U \(path.path)", "IdentityAgent=none", "IdentitiesOnly=yes",
+    "BatchMode=yes", "ConnectTimeout=6", "StrictHostKeyChecking=yes", "HostKeyAlias=saos-instance",
+    "HostKeyAlgorithms=ssh-ed25519", "GlobalKnownHostsFile=/dev/null",
+    "UserKnownHostsFile=\(known)",
+    "UpdateHostKeys=no", "ForwardAgent=no", "ClearAllForwardings=yes", "ForwardX11=no",
+    "PasswordAuthentication=no", "KbdInteractiveAuthentication=no", "UseKeychain=no",
+    "EscapeChar=none",
+  ]
+  return [interactive ? "-tt" : "-T", "-F", "/dev/null", "-i", "id"]
+    + options.flatMap { ["-o", $0] } + ["agent@saos-instance"]
+}
+
+final class LocalRelay: Sendable {
+  let folder = URL(fileURLWithPath: "/private/tmp/saos-" + UUID().uuidString)
+  let server: Int32
+  let path: URL
+
+  init() throws {
+    try check(mkdir(folder.path, 0o700) == 0, "Cannot create private relay")
+    path = folder.appending(path: "socket")
+    do { server = try listenOnce(path) } catch {
+      rmdir(folder.path)
+      throw error
+    }
+  }
+
+  deinit {
     close(server)
     unlink(path.path)
+    rmdir(folder.path)
   }
+
+  func bridge(to guest: Int32) {
+    var wait = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
+    guard poll(&wait, 1, 7000) > 0 else { return }
+    let local = accept(server, nil, nil)
+    guard local >= 0 else { return }
+    unlink(path.path)
+    defer { close(local) }
+    let workers = DispatchGroup()
+    workers.enter()
+    DispatchQueue.global().async {
+      pump(local, guest)
+      shutdown(guest, SHUT_RDWR)
+      workers.leave()
+    }
+    pump(guest, local)
+    shutdown(local, SHUT_RDWR)
+    workers.wait()
+  }
+}
+
+func ssh(_ m: GuestDisk, socket guest: Int32, command: String, negative: Bool = false) throws
+  -> SSHResult
+{
+  let relay = try LocalRelay()
+  let path = relay.path
+  let server = relay.server
+  defer { withExtendedLifetime(relay) {} }
   let process = Process()
   let capture = Pipe()
   process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -82,17 +134,7 @@ func ssh(_ m: Machine, socket guest: Int32, command: String, negative: Bool = fa
     try Data("saos-instance \(other)\n".utf8).write(to: m.path(known), options: .withoutOverwriting)
   }
   defer { if negative { unlink(m.path(known).path) } }
-  let options = [
-    "ProxyCommand=/usr/bin/nc -U \(path.path)", "IdentityAgent=none", "IdentitiesOnly=yes",
-    "BatchMode=yes", "ConnectTimeout=6", "StrictHostKeyChecking=yes", "HostKeyAlias=saos-instance",
-    "HostKeyAlgorithms=ssh-ed25519", "GlobalKnownHostsFile=/dev/null",
-    "UserKnownHostsFile=\(known)",
-    "UpdateHostKeys=no", "ForwardAgent=no", "ClearAllForwardings=yes", "ForwardX11=no",
-    "PasswordAuthentication=no", "KbdInteractiveAuthentication=no", "UseKeychain=no",
-  ]
-  process.arguments =
-    ["-T", "-F", "/dev/null", "-i", "id"] + options.flatMap { ["-o", $0] }
-    + ["agent@saos-instance", command]
+  process.arguments = sshArguments(path, known: known, interactive: false) + [command]
   try process.run()
   defer { if process.isRunning { process.terminate() } }
   var wait = pollfd(fd: server, events: Int16(POLLIN), revents: 0)
