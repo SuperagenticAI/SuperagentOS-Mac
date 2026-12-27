@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
     <key>CFBundleIdentifier</key><string>ai.superagentic.SuperagentOS</string>
     <key>CFBundleName</key><string>SuperagentOS</string>
-    <key>CFBundleDisplayName</key><string>SuperagentOS for Mac</string>
+    <key>CFBundleDisplayName</key><string>SuperagentOS</string>
     <key>CFBundleExecutable</key><string>SuperagentOS</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>

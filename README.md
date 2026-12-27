@@ -1,6 +1,6 @@
 <img src="Assets/SuperagentOS.svg" alt="SuperagentOS" width="82">
 
-# SuperagentOS for Mac
+# SuperagentOS
 
 *The Agent Operating System for Recursive Intelligence.*
 

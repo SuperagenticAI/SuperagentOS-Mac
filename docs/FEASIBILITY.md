@@ -1,4 +1,4 @@
-# SuperagentOS for Mac · Stage 1 decision
+# SuperagentOS · Stage 1 decision
 
 **27 December 2026 · Proceed to OS compatibility review. Hold Stage 2 for approval.**
 

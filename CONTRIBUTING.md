@@ -1,6 +1,6 @@
 # Development policy
 
-Superagentic AI maintains SuperagentOS for Mac internally. We do not accept external pull requests, patches, documentation or artwork. You can inspect, modify and redistribute the original source under [Apache 2.0](LICENSE). Dependencies retain their respective licenses.
+Superagentic AI maintains the SuperagentOS macOS app internally. We do not accept external pull requests, patches, documentation or artwork. You can inspect, modify and redistribute the original source under [Apache 2.0](LICENSE). Dependencies retain their respective licenses.
 
 ## Internal development
 

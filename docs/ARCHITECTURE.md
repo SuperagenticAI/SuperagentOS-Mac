@@ -1,4 +1,4 @@
-# SuperagentOS for Mac architecture
+# SuperagentOS · macOS app architecture
 
 The SwiftUI manager owns local machines and SSH terminals. SuperagentOS owns agent execution, spaces, memory, packages and guest administration. There is no privileged helper or always-running service.
 

@@ -87,7 +87,7 @@ struct Welcome: View {
   var body: some View {
     VStack(spacing: 0) {
       Mark(width: 116)
-      Text("SuperagentOS for Mac").font(.system(size: 32, weight: .bold)).padding(.top, 15)
+      Text("SuperagentOS").font(.system(size: 32, weight: .bold)).padding(.top, 15)
       Text("The Agent Operating System for Recursive Intelligence.")
         .font(.title3).foregroundStyle(.secondary).padding(.top, 8)
       Text("Bring your own intelligence. Give it a better Agent Experience.")
