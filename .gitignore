@@ -1,0 +1,13 @@
+.build/
+.DS_Store
+*.raw
+*.img
+*.qcow2
+*.iso
+*.zip
+*.efi
+*.pem
+*.pub
+id_ed25519*
+known_hosts
+__pycache__/
