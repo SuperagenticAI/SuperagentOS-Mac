@@ -10,6 +10,8 @@ Run persistent ARM64 [SuperagentOS](https://github.com/SuperagenticAI/Superagent
 
 **v0.1.0 development preview.** The offline integration test runs on a disposable, modified clone of the verified v0.6.0 image. The official v0.6.1 Apple image still needs a hardware test. The app is ad-hoc signed for local development.
 
+[Follow the illustrated macOS guide](docs/mac.md) to check image availability, create an offline machine and verify that a Python project survives a restart.
+
 ## Build and open
 
 Use an Apple Silicon Mac with Xcode and Swift 6.2 or newer. The deployment target is macOS 14. The first build needs access to the pinned Swift packages.
@@ -53,9 +55,19 @@ dist/SuperagentOS.app/Contents/MacOS/SuperagentOS --self-test
 
 Run `dist/SuperagentOS.app/Contents/MacOS/SuperagentOS --self-test --test-import` for a separate, nonbooting test. It generates an 8 GiB logical fixture, verifies both digests, checks hole preservation and compares the full original disk prefix after the clone grows to 40 GiB.
 
-The live `--self-test` requires the debug bundle and verified Stage 1 base. It creates an isolated offline VM in a new private temporary directory. It tests enrollment, SSH, terminal resize, clipboard denial, rename, restart, stop and guarded removal. Append `--render-layouts` for offscreen SwiftUI fixture renders in `.build/`. To run the same test against an official Apple template instead, append `--apple-image /path/to/superagentos-0.6.1-arm64-apple.raw.gz` with the matching checksum file beside it. The test never attaches a NIC.
+The live `--self-test` requires the debug bundle and verified Stage 1 base. It creates an isolated offline VM in a new private temporary directory. It tests enrollment, SSH, terminal resize, clipboard denial, the guide’s persistent Python example, rename, restart, stop and guarded removal. To run the same test against an official Apple template instead, append `--apple-image /path/to/superagentos-0.6.1-arm64-apple.raw.gz` with the matching checksum file beside it. The test never attaches a NIC.
 
 Append `--test-stall` to the live test to exercise shutdown recovery. It simulates an unanswered power request, waits 45 seconds, and calls the actual forced stop API on the disposable VM only. The interactive confirmation dialog requires a manual check.
+
+### Refresh the guide screenshots
+
+Run the following command with the verified Stage 1 base. It renders light and dark SwiftUI views and captures the initial `saos setup` screen from the disposable guest. Only the pinned preview supports the terminal capture.
+
+```sh
+dist/SuperagentOS.app/Contents/MacOS/SuperagentOS --self-test --render-layouts --render-setup
+```
+
+Review the output in `.build/screenshots/` before copying the welcome, create and manager pairs and `setup.png` into [docs/screenshots](docs/screenshots/). Keep `docs/mac.md` and its `screenshots/` directory together when sharing the guide. The image fragments select the matching theme on GitHub and in Material for MkDocs.
 
 ## Storage and project notes
 

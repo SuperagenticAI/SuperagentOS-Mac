@@ -6,25 +6,71 @@
   // never the user's application support data, and never configures a NIC.
   @MainActor
   enum SelfTest {
-    // Optional offscreen renders of test fixtures only. Never sample windows or terminal contents.
+    // Render only isolated test views. Never sample the desktop or a user's windows.
     static func render(
       _ view: some View, _ name: String, width: CGFloat, height: CGFloat, dark: Bool = false
     ) async throws {
       guard CommandLine.arguments.contains("--render-layouts") else { return }
+      let output = URL(fileURLWithPath: ".build/screenshots", isDirectory: true)
+      try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+      for scheme in [ColorScheme.light, .dark] {
+        let variant = scheme == .dark ? "dark" : "light"
+        let png = try await snapshot(view, width: width, height: height, scheme: scheme)
+        try png.write(to: output.appending(path: "\(name)-\(variant).png"), options: .atomic)
+        if dark == (scheme == .dark) {
+          try png.write(to: URL(fileURLWithPath: ".build/\(name).png"), options: .atomic)
+        }
+      }
+    }
+
+    static func snapshot(
+      _ view: some View, width: CGFloat, height: CGFloat, scheme: ColorScheme
+    ) async throws -> Data {
       let hosting = NSHostingView(
         rootView: view.frame(width: width, height: height)
-          .background(Color(nsColor: .windowBackgroundColor)).environment(
-            \.colorScheme, dark ? .dark : .light))
-      hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-      hosting.frame = CGRect(x: 0, y: 0, width: width, height: height)
+          .background(Color(nsColor: .windowBackgroundColor))
+          .environment(\.colorScheme, scheme))
+      // A backing window lets AppKit lay out lists and text at the display's native scale.
+      let frame = CGRect(x: 0, y: 0, width: width, height: height)
+      let surface = NSWindow(
+        contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+      surface.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+      surface.contentView = hosting
+      defer { surface.contentView = nil }
+      hosting.frame = frame
       hosting.layoutSubtreeIfNeeded()
       try await Task.sleep(for: .milliseconds(150))
-      guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+      surface.displayIfNeeded()
+      return try png(hosting)
+    }
+
+    private static func png(_ view: NSView, background: NSColor? = nil) throws -> Data {
+      guard var bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
         throw Failure("Layout failed")
       }
-      hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-      let png = bitmap.representation(using: .png, properties: [:])
-      try png?.write(to: URL(fileURLWithPath: ".build/\(name).png"), options: .atomic)
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      // SwiftTerm draws glyphs on a transparent layer over its native background.
+      if let background {
+        let inset = 16 * (view.window?.backingScaleFactor ?? 1)
+        let frame = NSRect(
+          x: inset, y: inset, width: CGFloat(bitmap.pixelsWide), height: CGFloat(bitmap.pixelsHigh))
+        let bounds = frame.insetBy(dx: -inset, dy: -inset)
+        guard let layer = bitmap.cgImage, let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+          let canvas = CGContext(
+            data: nil, width: Int(bounds.width), height: Int(bounds.height),
+            bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw Failure("Missing terminal canvas") }
+        canvas.setFillColor(background.cgColor)
+        canvas.fill(bounds)
+        canvas.draw(layer, in: frame)
+        guard let image = canvas.makeImage() else { throw Failure("Missing terminal image") }
+        bitmap = NSBitmapImageRep(cgImage: image)
+      }
+      guard let png = bitmap.representation(using: .png, properties: [:]) else {
+        throw Failure("Could not encode the layout as PNG")
+      }
+      return png
     }
     static func wait(_ reason: String, seconds: Int = 25, _ done: () -> Bool) async throws {
       for _ in 0..<(10 * seconds) {
@@ -60,7 +106,7 @@
             file: file.deletingLastPathComponent().appending(path: Images.manifestName))
           source = .local(file, manifest)
         }
-        workspace.perform(source: source, create: NewMachine(name: "Test machine"))
+        workspace.perform(source: source, create: NewMachine(name: workspace.defaultName))
         try await wait("import", seconds: 60) { workspace.work == nil }
         guard let item = workspace.selected else {
           throw Failure(workspace.error ?? "No machine created")
@@ -69,6 +115,7 @@
         try check(
           item.power == .running && !item.machine.online, item.issue ?? "Machine unavailable")
         print("PASS image import, creation, EFI boot and VSOCK authentication")
+        try await render(ManagerView(workspace: workspace), "manager", width: 960, height: 570)
         var moved = false
         do { try Library.delete(item.machine) { _ in moved = true } } catch is Failure {}
         try check(!moved, "Running disk was eligible for deletion")
@@ -98,6 +145,19 @@
           }
         }
         try await Task.sleep(for: .seconds(1))
+        send("saos setup")
+        try await wait("saos setup menu") { shows("Leave setup without changes") }
+        // Only the first login of the pinned disposable preview can provide a setup image.
+        if case .preview = source, CommandLine.arguments.contains("--render-layouts"),
+          CommandLine.arguments.contains("--render-setup")
+        {
+          try await Task.sleep(for: .milliseconds(250))
+          try png(view, background: view.nativeBackgroundColor).write(
+            to: URL(fileURLWithPath: ".build/screenshots/setup.png"), options: .atomic)
+        }
+        send("skip")
+        try await wait("saos setup exit") { shows("Setup skipped.") }
+        print("PASS interactive saos setup and skip")
         send("printf 'CHECK_%s_%s\\n' \"$TERM\" \"$COLORTERM\"; stty size")
         try await wait("terminal truecolor environment") { shows("CHECK_xterm-256color_truecolor") }
         let before = terminal.getWindowSize()
@@ -111,11 +171,10 @@
         print(
           "PASS SwiftTerm input, truecolor and SSH resize \(before.ws_col) → \(size.ws_col) columns"
         )
-        send("saos setup")
-        try await wait("saos setup menu") { shows("Leave setup without changes") }
-        send("skip")
-        try await wait("saos setup exit") { shows("Setup skipped.") }
-        print("PASS interactive saos setup and skip")
+        let example = "python3 /work/demo/total.py"
+        send("saos space create demo && printf 'print(sum(range(101)))\\n' > /work/demo/total.py")
+        send(example)
+        try await wait("Agent Space example") { shows("5050") }
         send("tmux -T RGB -L saos-test new-session -s smoke")
         try await wait("tmux session") {
           view.terminalInputStateSnapshot()?.isAlternateBuffer == true
@@ -149,6 +208,20 @@
         let previous = item.machine.lastStarted
         item.stop(restart: true)
         try await wait("restart") { item.power == .running && item.machine.lastStarted != previous }
+        item.connect()
+        try await wait("reconnect") { item.terminal != nil }
+        guard let reconnected = item.terminal else {
+          throw Failure("Missing terminal after restart")
+        }
+        reconnected.send(source: reconnected.view, data: Array((example + "\r").utf8)[...])
+        try await wait("persistent Agent Space example") {
+          let screen = reconnected.view
+          return screen.visibleRowsText(0..<screen.terminalDimensions.rows).contains {
+            $0.trimmingCharacters(in: .whitespaces) == "5050"
+          }
+        }
+        print("PASS documented Agent Space example before and after restart")
+        reconnected.window.close()
         item.stop()
         try await wait("stop") { item.power == .stopped }
         let saved = try Library.records().0
