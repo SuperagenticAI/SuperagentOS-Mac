@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Apache-2.0
+#if DEBUG
+  import SwiftUI
+
+  // Integration test on an Apple RAW release or the verified 0.6.0 local base. Uses a fresh private directory,
+  // never the user's application support data, and never configures a NIC.
+  @MainActor
+  enum SelfTest {
+    // Optional offscreen renders of test fixtures only. Never sample windows or terminal contents.
+    static func render(
+      _ view: some View, _ name: String, width: CGFloat, height: CGFloat, dark: Bool = false
+    ) async throws {
+      guard CommandLine.arguments.contains("--render-layouts") else { return }
+      let hosting = NSHostingView(
+        rootView: view.frame(width: width, height: height)
+          .background(Color(nsColor: .windowBackgroundColor)).environment(
+            \.colorScheme, dark ? .dark : .light))
+      hosting.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      hosting.frame = CGRect(x: 0, y: 0, width: width, height: height)
+      hosting.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(150))
+      guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+        throw Failure("Layout failed")
+      }
+      hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+      let png = bitmap.representation(using: .png, properties: [:])
+      try png?.write(to: URL(fileURLWithPath: ".build/\(name).png"), options: .atomic)
+    }
+    static func wait(_ reason: String, seconds: Int = 25, _ done: () -> Bool) async throws {
+      for _ in 0..<(10 * seconds) {
+        if done() { return }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      throw Failure("Timed out checking \(reason)")
+    }
+
+    static func run(_ workspace: Workspace) async {
+      setbuf(stdout, nil)
+      do {
+        try check(
+          workspace.items.isEmpty && Library.home.lastPathComponent.hasPrefix("saos-ui-"),
+          "Expected isolated storage")
+        if CommandLine.arguments.contains("--test-import") {
+          try await ImportFixture.run()
+          try FileManager.default.removeItem(at: Library.home)
+          exit(0)
+        }
+        print("Testing private offline clone")
+        try await render(Welcome(workspace: workspace), "welcome", width: 710, height: 540)
+        try await render(
+          CreateSheet(workspace: workspace), "create", width: 468, height: 600, dark: true)
+        try await render(ImageSheet(workspace: workspace), "images", width: 480, height: 500)
+        var source = ImportSource.preview
+        if let index = CommandLine.arguments.firstIndex(of: "--apple-image") {
+          guard let path = CommandLine.arguments.dropFirst(index + 1).first else {
+            throw Failure("Expected .raw.gz path")
+          }
+          let file = URL(fileURLWithPath: path)
+          let manifest = try AppleManifest(
+            file: file.deletingLastPathComponent().appending(path: Images.manifestName))
+          source = .local(file, manifest)
+        }
+        workspace.perform(source: source, create: NewMachine(name: "Test machine"))
+        try await wait("import", seconds: 60) { workspace.work == nil }
+        guard let item = workspace.selected else {
+          throw Failure(workspace.error ?? "No machine created")
+        }
+        try await wait("trusted console and SSH") { item.power == .running || item.issue != nil }
+        try check(
+          item.power == .running && !item.machine.online, item.issue ?? "Machine unavailable")
+        print("PASS image import, creation, EFI boot and VSOCK authentication")
+        var moved = false
+        do { try Library.delete(item.machine) { _ in moved = true } } catch is Failure {}
+        try check(!moved, "Running disk was eligible for deletion")
+        try await render(
+          MachineDetail(item: item, workspace: workspace), "machine", width: 680, height: 540,
+          dark: true)
+        try item.rename("Verified machine")
+        try check(try Library.records().0.first?.name == "Verified machine", "Rename was not saved")
+        item.connect()
+        try await wait("terminal window") { item.terminal != nil }
+        guard let terminal = item.terminal else { throw Failure("No terminal") }
+        let view = terminal.view
+        func shows(_ marker: String) -> Bool {
+          view.visibleRowsText(0..<view.terminalDimensions.rows).contains { $0.contains(marker) }
+        }
+        func send(_ line: String) {
+          terminal.send(source: view, data: Array((line + "\r").utf8)[...])
+        }
+        try await Task.sleep(for: .seconds(1))
+        send("printf 'CHECK_%s_%s\\n' \"$TERM\" \"$COLORTERM\"; stty size")
+        try await wait("terminal truecolor environment") { shows("CHECK_xterm-256color_truecolor") }
+        let before = terminal.getWindowSize()
+        terminal.window.setContentSize(NSSize(width: 720, height: 432))
+        try await wait("SwiftTerm grid resize") { terminal.getWindowSize().ws_col != before.ws_col }
+        try await Task.sleep(for: .milliseconds(400))
+        let size = terminal.getWindowSize()
+        send("printf 'GRID_%s\\n' \"$(stty size)\"")
+        try await wait("SSH PTY window size") { shows("GRID_\(size.ws_row) \(size.ws_col)") }
+        print(
+          "PASS SwiftTerm input, truecolor and SSH resize \(before.ws_col) → \(size.ws_col) columns"
+        )
+        let count = NSPasteboard.general.changeCount
+        view.feed(text: "\u{1b}]52;c;")
+        view.feed(text: "dGVzdA==\u{7}\u{1b}]52;c;?\u{1b}\\")
+        try await Task.sleep(for: .milliseconds(400))
+        try check(
+          NSPasteboard.general.changeCount == count && terminal.clipboardRead(source: view) == nil
+            && terminal.kittyClipboardCapabilities(source: view).isEmpty,
+          "Unexpected clipboard access")
+        terminal.window.close()
+        try check(
+          item.power == .running && item.terminal == nil, "Terminal close affected machine state")
+        print("PASS clipboard denial and detached terminal")
+        let previous = item.machine.lastStarted
+        item.stop(restart: true)
+        try await wait("restart") { item.power == .running && item.machine.lastStarted != previous }
+        item.stop()
+        try await wait("stop") { item.power == .stopped }
+        let saved = try Library.records().0
+        try check(
+          saved.count == 1 && saved[0].provisioning == .ready && saved[0].id == item.id,
+          "State lost")
+        print("PASS persistent rename, seedless restart and clean shutdown")
+        let fixtureTrash = Library.home.appending(path: "TestTrash")
+        try Library.delete(item.machine) {
+          try FileManager.default.moveItem(at: $0, to: fixtureTrash)
+        }
+        try check(
+          try Library.records().0.isEmpty && Library.current() != nil, "Unexpected deletion scope")
+        _ = try metadata(fixtureTrash.appending(path: "disk.raw"))
+        print("PASS active lock and stopped-machine removal using isolated Trash")
+        // Remove only the temporary, randomized fixture of this invocation.
+        try FileManager.default.removeItem(at: Library.home)
+        print("PASS app smoke test")
+        exit(0)
+      } catch {
+        print("FAIL: \(error.localizedDescription)")
+        for item in workspace.items {
+          if let issue = item.issue { print(issue) }
+          print("Last state: \(item.power) \(item.stage)")
+          item.cancelRestart()
+          item.stop()
+        }
+        try? await wait("shutdown", seconds: 45) {
+          workspace.items.allSatisfy { $0.power == .stopped }
+        }
+        if workspace.items.allSatisfy({ $0.power == .stopped }) { exit(1) }
+      }
+    }
+  }
+#endif
