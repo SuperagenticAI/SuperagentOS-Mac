@@ -5,35 +5,7 @@ import UniformTypeIdentifiers
 struct CreateSheet: View {
   @ObservedObject var workspace: Workspace
   @State private var spec = NewMachine()
-  #if DEBUG
-    @State private var usePreview = false
-    private var showPreview: Bool {
-      workspace.image == nil && FileManager.default.fileExists(atPath: base.path)
-    }
-  #endif
   @Environment(\.dismiss) var dismiss
-  private var source: ImportSource? {
-    #if DEBUG
-      if showPreview && usePreview { return .preview }
-    #endif
-    return nil
-  }
-
-  @ViewBuilder private var imageChoice: some View {
-    #if DEBUG
-      if showPreview {
-        Picker("System", selection: $usePreview) {
-          Text("Local v0.6.0 preview · ARM64").tag(true)
-          Text("Download v\(Images.version) · ARM64").tag(false)
-        }
-      } else {
-        imageLabel
-      }
-    #else
-      imageLabel
-    #endif
-  }
-
   private var imageLabel: some View {
     LabeledContent("System") {
       Text(
@@ -48,7 +20,7 @@ struct CreateSheet: View {
       Form {
         Section {
           TextField("Name", text: $spec.name)
-          imageChoice
+          imageLabel
         }
         Section("Resources") {
           Stepper(value: $spec.cpus, in: 1...NewMachine.cpuLimit) {
@@ -94,16 +66,13 @@ struct CreateSheet: View {
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
         Button("Create & Start") {
           dismiss()
-          workspace.perform(source: source, create: spec)
+          workspace.perform(create: spec)
         }.keyboardShortcut(.defaultAction).disabled(!workspace.unique(spec.name))
       }
     }.padding(22).frame(width: 468, height: 600).onAppear {
       spec.name = workspace.defaultName
       spec.memoryGiB = min(4, NewMachine.memoryLimit)
       spec.cpus = min(4, NewMachine.cpuLimit)
-      #if DEBUG
-        usePreview = showPreview
-      #endif
     }
   }
 }
@@ -166,17 +135,6 @@ struct ImageSheet: View {
             horizontal: false, vertical: true)
         }
       }
-      #if DEBUG
-        if FileManager.default.fileExists(atPath: base.path) {
-          Divider()
-          Label("Development preview", systemImage: "hammer").font(.headline)
-          Text(
-            "Use the verified local v0.6.0 test image with the Stage 1 compatibility changes. No download required."
-          )
-          .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-          Button("Use Stage 1 Image") { use(.preview) }
-        }
-      #endif
       Divider()
       HStack {
         Spacer()

@@ -2,7 +2,7 @@
 #if DEBUG
   import SwiftUI
 
-  // Integration test on an Apple RAW release or the verified 0.6.0 local base. Uses a fresh private directory,
+  // Integration test on a public or local Apple RAW release. Uses a fresh private directory,
   // never the user's application support data, and never configures a NIC.
   @MainActor
   enum SelfTest {
@@ -96,8 +96,10 @@
         try await render(
           CreateSheet(workspace: workspace), "create", width: 468, height: 600, dark: true)
         try await render(ImageSheet(workspace: workspace), "images", width: 480, height: 500)
-        var source = ImportSource.preview
+        let official = CommandLine.arguments.contains("--official")
+        let source: ImportSource?
         if let index = CommandLine.arguments.firstIndex(of: "--apple-image") {
+          try check(!official, "Choose either --official or --apple-image.")
           guard let path = CommandLine.arguments.dropFirst(index + 1).first else {
             throw Failure("Expected .raw.gz path")
           }
@@ -105,11 +107,31 @@
           let manifest = try AppleManifest(
             file: file.deletingLastPathComponent().appending(path: Images.manifestName))
           source = .local(file, manifest)
+        } else {
+          try check(official, "Specify --official to download or --apple-image with a local path.")
+          try check(
+            workspace.image == nil && workspace.error == nil, "Expected an empty image cache")
+          // Match Create & Start with no cached base. Workspace must select .official itself.
+          source = nil
+          print("Downloading \(Images.version) from the public release in a fresh library")
         }
         workspace.perform(source: source, create: NewMachine(name: workspace.defaultName))
-        try await wait("import", seconds: 60) { workspace.work == nil }
-        guard let item = workspace.selected else {
+        try await wait("import", seconds: official ? 600 : 60) { workspace.work == nil }
+        guard let item = workspace.selected, let image = workspace.image else {
           throw Failure(workspace.error ?? "No machine created")
+        }
+        if official {
+          let info = try metadata(image.file)
+          let allocated = info.st_blocks * 512
+          try check(
+            image.version == Images.version && image.digest == Images.diskSHA256
+              && image.compressedDigest == Images.archiveSHA256, "Unexpected release image")
+          try check(
+            info.st_size == Images.maxSize && allocated > 0 && allocated < info.st_size
+              && info.st_mode & 0o222 == 0, "Expected a sparse read-only base")
+          print(
+            "PASS public download, both pinned SHA-256 digests, \(info.st_size) bytes logical, \(allocated) allocated"
+          )
         }
         try await wait("trusted console and SSH") { item.power == .running || item.issue != nil }
         try check(
@@ -147,8 +169,8 @@
         try await Task.sleep(for: .seconds(1))
         send("saos setup")
         try await wait("saos setup menu") { shows("Leave setup without changes") }
-        // Only the first login of the pinned disposable preview can provide a setup image.
-        if case .preview = source, CommandLine.arguments.contains("--render-layouts"),
+        // Only capture the first login on a disposable guest with the pinned official digest.
+        if official, CommandLine.arguments.contains("--render-layouts"),
           CommandLine.arguments.contains("--render-setup")
         {
           try await Task.sleep(for: .milliseconds(250))
@@ -229,6 +251,10 @@
           saved.count == 1 && saved[0].provisioning == .ready && saved[0].id == item.id,
           "State lost")
         print("PASS persistent rename, seedless restart and clean shutdown")
+        if official {
+          try ImportFixture.verifyEFI(base: image.file, machine: item.machine.disk)
+          print("PASS EFI system partition unchanged across both boots")
+        }
         if CommandLine.arguments.contains("--test-stall") {
           item.start()
           try await wait("disposable recovery boot") { item.power == .running }

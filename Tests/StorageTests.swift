@@ -63,7 +63,6 @@ struct Tests {
     try check(try sha256(src) == sha256(m.disk), "Sparse copy differs")
     try check(try metadata(m.disk).st_blocks * 512 < (64 << 20), "Sparse holes lost")
     try reject { try sparseCopy(src, m.disk) }
-    try reject { try patchConsole(FileHandle(forUpdating: m.disk)) }
     try reject { try m.pin(first, fresh: false) }
     try m.pin(first, fresh: true)
     try m.pin(first, fresh: false)
@@ -83,6 +82,6 @@ struct Tests {
       try reject { _ = try m.lock() }
     }
     print(
-      "PASS seed encoding, sparse copy, patch guards, pinning, resume restrictions, links and lock")
+      "PASS seed encoding, sparse copy, pinning, resume restrictions, links and lock")
   }
 }

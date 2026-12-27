@@ -120,6 +120,17 @@ private func fixture(_ action: (URL, URL) throws -> Void) throws {
   #expect(throws: Failure.self) { try AppleManifest(Data((first + second + second).utf8)) }
 }
 
+@Test func pinBothPublicReleaseDigests() throws {
+  func manifest(_ compressed: String, _ raw: String) throws -> AppleManifest {
+    try AppleManifest(Data("\(compressed)  \(Images.filename)\n\(raw)  \(Images.rawName)\n".utf8))
+  }
+  let other = String(repeating: "0", count: 64)
+  try manifest(Images.archiveSHA256, Images.diskSHA256).verifyOfficial()
+  #expect(throws: Failure.self) { try manifest(other, Images.diskSHA256).verifyOfficial() }
+  #expect(throws: Failure.self) { try manifest(Images.archiveSHA256, other).verifyOfficial() }
+  #expect(throws: Failure.self) { try manifest(other, other).verifyOfficial() }
+}
+
 @Test func cancelBeforeInflation() async throws {
   try await Task.detached {
     try fixture { input, output in

@@ -13,7 +13,7 @@ func check(_ ok: Bool, _ message: String) throws {
   if !ok { throw Failure(message) }
 }
 
-#if !SWIFT_PACKAGE || DEBUG
+#if !SWIFT_PACKAGE
   let root = URL(fileURLWithPath: "/private/tmp/SuperagentOS-Stage1-\(getuid())")
   let rawDigest = "ea21e524400741ee2590b1a90e3f7fe31d66ae275df3c52c4e76c02bf9e3cea2"
   let base = root.appending(path: "Images/base.raw")
@@ -77,34 +77,14 @@ func sparseCopy(_ src: URL, _ dst: URL) throws {
   try check(ftruncate(fd, off_t(length)) == 0, "Sparse resize failed")
 }
 
-#if !SWIFT_PACKAGE || DEBUG
-  // This patch is specific to the verified 0.6.0 ARM64 standalone GRUB EFI binary.
-  // Replace the command line in place without moving any section or partition.
-  func patchConsole(_ disk: FileHandle) throws {
-    let offset: UInt64 = 5_627_346
-    let original = Data("console=ttyAMA0,115200n8".utf8)
-    try disk.seek(toOffset: offset)
-    try check(
-      try disk.read(upToCount: original.count) == original, "Unexpected embedded GRUB configuration"
-    )
-    try disk.seek(toOffset: offset)
-    try disk.write(
-      contentsOf: Data(
-        "console=hvc0".padding(
-          toLength: original.count,
-          withPad: " ", startingAt: 0
-        ).utf8))
-  }
-
-#endif
-
 #if !SWIFT_PACKAGE
   struct Machine: Codable, GuestDisk {
     let id: UUID
     let variant: String
     let online: Bool
     var dir: URL { root.appending(path: "Machines/\(id.uuidString)") }
-    static func create(variant: String, online: Bool) throws -> Machine {
+    static func create(online: Bool) throws -> Machine {
+      let variant = "stock"
       _ = try metadata(root.appending(path: "Images"), directory: true)
       let image = try metadata(base)
       try check(
@@ -125,7 +105,6 @@ func sparseCopy(_ src: URL, _ dst: URL) throws {
       try check(chmod(m.disk.path, 0o600) == 0, "Cannot make instance writable")
       let file = try FileHandle(forUpdating: m.disk)
       try check(ftruncate(file.fileDescriptor, off_t(40 * gib)) == 0, "Disk growth failed")
-      if variant != "stock" { try patchConsole(file) }
       try file.close()
       print(
         "\(cloned ? "APFS clone" : "sparse copy") seconds=\(elapsed) allocated=\(try metadata(m.disk).st_blocks * 512)"
@@ -139,13 +118,6 @@ func sparseCopy(_ src: URL, _ dst: URL) throws {
       try check(key.terminationStatus == 0, "Dedicated key generation failed")
       let pub = try String(contentsOf: m.path("id.pub"), encoding: .utf8)
       try fatSeed(pub).write(to: m.path("seed.img"), options: .withoutOverwriting)
-      if ["compat", "badseed"].contains(variant) {
-        let writable = try FileHandle(forUpdating: m.disk)
-        defer { try? writable.close() }
-        let hash = try sha256(m.path("seed.img"))
-        try experiment(
-          writable, seed: variant == "badseed" ? String(repeating: "0", count: 64) : hash)
-      }
       try JSONEncoder().encode(m).write(to: m.path("machine.json"), options: .withoutOverwriting)
       return m
     }

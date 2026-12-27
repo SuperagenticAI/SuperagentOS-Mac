@@ -22,9 +22,6 @@ struct SystemImage: Codable, Identifiable {
 enum ImportSource {
   case official
   case local(URL, AppleManifest)
-  #if DEBUG
-    case preview
-  #endif
 }
 
 // The OS builder emits a sha256sum file for both the transport and the 8 GiB GPT disk.
@@ -47,6 +44,13 @@ struct AppleManifest {
     try self.init(Data(contentsOf: file))
   }
 
+  // A replacement archive and manifest must not silently change the published release.
+  func verifyOfficial() throws {
+    try check(
+      archive == Images.archiveSHA256 && disk == Images.diskSHA256,
+      "The published checksums do not match the Apple image pinned by this app.")
+  }
+
   func verifyDisk(_ actual: String) throws {
     try check(
       actual == disk, "Expanded disk SHA-256 mismatch. Check the Apple image and its checksum file."
@@ -56,6 +60,8 @@ struct AppleManifest {
 
 enum Images {
   static let version = "0.6.1"
+  static let archiveSHA256 = "1882bf0d2c60ca393fa93bd733f8bd5f4856a67b202a185f5f64e06e875474ed"
+  static let diskSHA256 = "c3fc61ae2588dc4c781fbf8acf7c6e5c792ac5f359a0ae185720197a3b9343e7"
   static let stem = "superagentos-\(version)-arm64-apple"
   static let rawName = stem + ".raw"
   static let filename = rawName + ".gz"
@@ -89,20 +95,25 @@ enum Images {
     let work = try Library.scratch(in: Library.images)
     defer { try? FileManager.default.removeItem(at: work) }
     let raw = work.appending(path: "base.raw")
-    var releaseVersion = version
-    var manifest: AppleManifest?
+    let manifest: AppleManifest
     switch source {
     case .official:
       report(Work(title: "Checking the official ARM64 release"))
-      let session = URLSession(configuration: .ephemeral)
+      let configuration = URLSessionConfiguration.ephemeral
+      configuration.urlCredentialStorage = nil
+      configuration.httpCookieStorage = nil
+      configuration.httpShouldSetCookies = false
+      configuration.urlCache = nil
+      let session = URLSession(configuration: configuration)
       defer { session.invalidateAndCancel() }
       let (data, response) = try await session.data(from: URL(string: release + manifestName)!)
       guard (response as? HTTPURLResponse)?.statusCode == 200 else {
         throw Failure(
-          "The public Apple RAW release is unavailable. Import the .raw.gz and .sha256 files from the OS team or try again later."
+          "Could not fetch the Apple checksum file. Check your connection or import the release files locally."
         )
       }
       let expected = try AppleManifest(data)
+      try expected.verifyOfficial()
       let progress = DownloadProgress(report)
       report(Work(title: "Downloading SuperagentOS \(version)"))
       let (download, response2) = try await session.download(
@@ -117,15 +128,6 @@ enum Images {
     case .local(let file, let expected):
       try extract(file, expected: expected.archive, into: raw, report: report)
       manifest = expected
-    #if DEBUG
-      case .preview:
-        _ = try metadata(root, directory: true)
-        _ = try metadata(root.appending(path: "Images"), directory: true)
-        _ = try metadata(base)
-        report(Work(title: "Cloning the Stage 1 test image"))
-        try Library.clone(base, raw)
-        releaseVersion = "0.6.0"
-    #endif
     }
     try Task.checkCancellation()
     let size = UInt64(try metadata(raw).st_size)
@@ -137,15 +139,10 @@ enum Images {
       try disk.read(upToCount: 8) == Data("EFI PART".utf8),
       "Missing GPT header. Choose the Apple ARM64 disk image.")
     let digest = try hash(raw, total: size, title: "Verifying expanded disk", report: report)
-    try manifest?.verifyDisk(digest)
-    #if DEBUG
-      if releaseVersion == "0.6.0" {
-        try check(digest == rawDigest, "The Stage 1 test image has changed.")
-      }
-    #endif
+    try manifest.verifyDisk(digest)
     let image = SystemImage(
-      id: digest, version: releaseVersion, size: size, digest: digest,
-      compressedDigest: manifest?.archive)
+      id: digest, version: version, size: size, digest: digest,
+      compressedDigest: manifest.archive)
     try check(chmod(raw.path, 0o400) == 0, "Could not protect the base disk.")
     let fm = FileManager.default
     if fm.fileExists(atPath: image.file.path) {

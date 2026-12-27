@@ -106,6 +106,8 @@ enum Library {
   static func current() throws -> SystemImage? {
     guard FileManager.default.fileExists(atPath: currentImage.path) else { return nil }
     let item = try load(SystemImage.self, at: currentImage)
+    // Keep existing machines and old cache files intact. Only reuse a compatible base.
+    guard item.version == Images.version else { return nil }
     try check(
       Images.valid(item.id) && item.id == item.digest && item.size <= Images.maxSize,
       "Invalid image record.")
@@ -146,11 +148,9 @@ enum Library {
 
   static func create(_ spec: NewMachine, image: SystemImage, report: Report) throws -> Machine {
     let name = spec.name.trimmingCharacters(in: .whitespacesAndNewlines)
-    #if !DEBUG
-      try check(
-        image.version == Images.version,
-        "Import the official Apple ARM64 image to create a machine.")
-    #endif
+    try check(
+      image.version == Images.version,
+      "Import the official Apple ARM64 image to create a machine.")
     try check(
       !name.isEmpty && name.count <= 64 && (1...NewMachine.cpuLimit).contains(spec.cpus)
         && (2...NewMachine.memoryLimit).contains(spec.memoryGiB)
@@ -189,13 +189,6 @@ enum Library {
     let pub = try String(contentsOf: staging.appending(path: "id.pub"), encoding: .utf8)
     try fatSeed(pub).write(to: seed, options: .withoutOverwriting)
     try check(chmod(seed.path, 0o400) == 0, "Could not protect the enrollment disk.")
-    #if DEBUG
-      if image.version == "0.6.0" {
-        try check(digest == rawDigest, "Unknown legacy image.")
-        try patchConsole(writable)
-        try experiment(writable, seed: sha256(seed))
-      }
-    #endif
     // Apple RAW images keep their shipped EFI executable and guest filesystem intact.
     try writable.close()
     try Task.checkCancellation()

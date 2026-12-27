@@ -4,9 +4,53 @@
   import Foundation
   import zlib
 
-  // Only used by --self-test --test-import. This synthetic GPT signature and data
-  // exercise disk preservation across 4 GiB boundaries. Never boot the fixture.
   enum ImportFixture {
+    // Compare the complete EFI partition on the stopped guest with the verified base.
+    // Read the partition bounds from the base GPT. The root partition grows on boot.
+    static func verifyEFI(base: URL, machine: URL) throws {
+      let source = try FileHandle(forReadingFrom: base)
+      defer { try? source.close() }
+      let clone = try FileHandle(forReadingFrom: machine)
+      defer { try? clone.close() }
+      let sector: UInt64 = 512
+      let sectors = Images.maxSize / sector
+      func read(_ file: FileHandle, _ count: Int) throws -> Data {
+        guard let bytes = try file.read(upToCount: count), bytes.count == count else {
+          throw Failure("Short read checking EFI")
+        }
+        return bytes
+      }
+      func lba(_ bytes: Data, _ offset: Int) -> UInt64 {
+        bytes.withUnsafeBytes {
+          UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self))
+        }
+      }
+      try source.seek(toOffset: sector)
+      let header = try read(source, 512)
+      let table = lba(header, 72)
+      try check(header.starts(with: "EFI PART".utf8) && table < sectors, "Invalid GPT")
+      try source.seek(toOffset: table * sector)
+      let entry = try read(source, 128)
+      let esp: [UInt8] = [
+        0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11,
+        0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b,
+      ]
+      let first = lba(entry, 32)
+      let last = lba(entry, 40)
+      try check(
+        entry.starts(with: esp) && first > table && first <= last && last < sectors,
+        "Expected EFI as the first GPT partition")
+      try source.seek(toOffset: first * sector)
+      try clone.seek(toOffset: first * sector)
+      var remaining = Int((last - first + 1) * sector)
+      while remaining > 0 {
+        let length = min(remaining, 1 << 20)
+        try check(try read(source, length) == read(clone, length), "EFI partition changed")
+        remaining -= length
+      }
+    }
+
+    // Exercise disk preservation across 4 GiB boundaries. Never boot this synthetic fixture.
     static func run() async throws {
       print("Generating a nonbootable 8 GiB sparse import fixture")
       let input = Library.home.appending(path: Images.filename)

@@ -170,16 +170,16 @@ enum Launcher {
         "Virtualization supported. CPUs=\(ProcessInfo.processInfo.processorCount) RAM=\(ProcessInfo.processInfo.physicalMemory / gib) GiB"
       )
       if args == ["check"] { return }
-      let fresh = args.count == 1 && ["stock", "hvc", "compat", "badseed"].contains(args[0])
+      let fresh = args == ["stock"]
       try check(
         fresh || (args.count == 2 && args[0] == "resume"),
-        "Usage: saos-mac check | stock | hvc | compat | badseed | resume UUID [--online]")
+        "Usage: saos-mac check | stock | resume UUID [--online]")
       _ = try metadata(root, directory: true)
       let machines = root.appending(path: "Machines")
       if mkdir(machines.path, 0o700) != 0 { _ = try metadata(machines, directory: true) }
       let machine =
         try fresh
-        ? Machine.create(variant: args[0], online: online)
+        ? Machine.create(online: online)
         : Machine.existing(args[1], online: online)
       let runner = try Runner(machine: machine, fresh: fresh)
       runner.launch()
