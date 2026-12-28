@@ -32,6 +32,14 @@
 
 The [v0.2.0 installer](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/tag/v0.2.0) includes the Mac app and the `saos-mac` CLI. It is signed with Developer ID and notarized by Apple. The app downloads the [v0.6.1 Linux image](https://github.com/SuperagenticAI/SuperagentOS/releases/tag/v0.6.1) separately when you create your first machine.
 
+### Homebrew (installs app + `saos-mac` on `PATH`)
+
+```sh
+brew install --cask superagenticai/tap/superagentos
+```
+
+### Direct DMG download
+
 1. Download the [DMG](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.2.0/SuperagentOS-0.2.0-arm64.dmg) and its [SHA-256 checksum](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.2.0/SuperagentOS-0.2.0-arm64.dmg.sha256) into the same folder.
 2. Open Terminal in that folder. This command opens the disk image if the checksum matches.
 
