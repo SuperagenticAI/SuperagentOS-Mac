@@ -42,6 +42,20 @@ struct ManagerView: View {
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
           }.contentShape(Rectangle()).padding(16)
         }.buttonStyle(.plain).help("Manage the image used for new machines")
+        Divider()
+        Toggle(isOn: Binding(get: { workspace.controlEnabled }, set: workspace.setControl)) {
+          HStack(spacing: 6) {
+            Circle().fill(workspace.controlActive ? Color.green : Color.secondary)
+              .frame(width: 7, height: 7)
+            Text("Local control").font(.callout)
+          }
+        }
+        .toggleStyle(.switch).controlSize(.small).padding(14)
+        .help(
+          workspace.controlActive
+            ? "Active. Apps running as your user can run commands in your machines. Turning off cancels requests and removes disposable machines."
+            : workspace.controlEnabled
+              ? "Unavailable. Turn off and on to retry." : "Private control socket is off.")
       }.navigationSplitViewColumnWidth(min: 200, ideal: 232, max: 310)
     } detail: {
       Group {

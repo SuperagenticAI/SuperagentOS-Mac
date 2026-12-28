@@ -15,7 +15,10 @@ struct Machine: Codable, GuestDisk, Identifiable, Equatable {
   let created: Date
   var lastStarted: Date?
   var provisioning = Provisioning.prepared
-  var dir: URL { Library.machines.appending(path: id.uuidString) }
+  var ephemeral: Bool?
+  var dir: URL {
+    (ephemeral == true ? Library.disposables : Library.machines).appending(path: id.uuidString)
+  }
   var manifest: URL { path("machine.json") }
   var usedBytes: Int64 { ((try? metadata(disk).st_blocks) ?? 0) * 512 }
   func save() throws { try Library.save(self, at: manifest) }
@@ -69,6 +72,13 @@ struct NewMachine {
 enum Library {
   static let home: URL = {
     #if DEBUG
+      if CommandLine.arguments.contains("--control-test") {
+        guard let path = ProcessInfo.processInfo.environment["SAOS_TEST_HOME"],
+          path.hasPrefix("/private/tmp/saos-control-"), !path.contains("..")
+        else { fatalError("Expected an isolated test home") }
+        return URL(fileURLWithPath: path).appending(
+          path: "Library/Application Support/SuperagentOS")
+      }
       if CommandLine.arguments.contains("--self-test") {
         return URL(fileURLWithPath: "/private/tmp/saos-ui-" + UUID().uuidString)
       }
@@ -78,10 +88,11 @@ enum Library {
   }()
   static var images: URL { home.appending(path: "Images") }
   static var machines: URL { home.appending(path: "Machines") }
+  static var disposables: URL { home.appending(path: "Ephemeral") }
   static var currentImage: URL { images.appending(path: "current.json") }
 
   static func prepare() throws {
-    for path in [home, images, machines] {
+    for path in [home, images, machines, disposables] {
       if mkdir(path.path, 0o700) != 0 { _ = try metadata(path, directory: true) }
     }
   }
@@ -128,7 +139,7 @@ enum Library {
       do {
         _ = try metadata(folder, directory: true)
         let record = try load(Machine.self, at: folder.appending(path: "machine.json"))
-        try check(record.id == id, "Machine identity mismatch")
+        try check(record.id == id && record.ephemeral != true, "Machine identity mismatch")
         result.append(record)
       } catch { skipped += 1 }
     }
@@ -146,7 +157,9 @@ enum Library {
     _ = try metadata(dest)
   }
 
-  static func create(_ spec: NewMachine, image: SystemImage, report: Report) throws -> Machine {
+  static func create(
+    _ spec: NewMachine, image: SystemImage, ephemeral: Bool = false, report: Report
+  ) throws -> Machine {
     let name = spec.name.trimmingCharacters(in: .whitespacesAndNewlines)
     try check(
       image.version == Images.version,
@@ -158,9 +171,11 @@ enum Library {
       "Check the machine name and resource limits.")
     let machine = Machine(
       id: UUID(), name: name, online: spec.online, cpus: spec.cpus, memoryGiB: spec.memoryGiB,
-      diskGiB: spec.diskGiB, version: image.version, created: Date())
-    let staging = try scratch(in: machines)
+      diskGiB: spec.diskGiB, version: image.version, created: Date(),
+      ephemeral: ephemeral ? true : nil)
+    let staging = try scratch(in: ephemeral ? disposables : machines)
     defer { try? FileManager.default.removeItem(at: staging) }
+    if ephemeral { try save(machine, at: staging.appending(path: "machine.json")) }
     report(Work(title: "Cloning the system disk"))
     let disk = staging.appending(path: "disk.raw")
     try check(Images.valid(image.id) && image.id == image.digest, "Invalid disk identifier.")
@@ -195,6 +210,41 @@ enum Library {
     try save(machine, at: staging.appending(path: "machine.json"))
     try FileManager.default.moveItem(at: staging, to: machine.dir)
     return machine
+  }
+
+  static func discard(_ machine: Machine) throws {
+    try check(machine.ephemeral == true, "Only disposable machines can be destroyed.")
+    _ = try metadata(disposables, directory: true)
+    _ = try metadata(machine.dir, directory: true)
+    let lock = try machine.lock()
+    defer { try? lock.close() }
+    try machine.verifyRecord()
+    try FileManager.default.removeItem(at: machine.dir)
+  }
+
+  // Multiple processes can select different socket paths. Only one may manage this
+  // library's verifiers, including the interval when a verifier is powered off.
+  static func claimDisposables() throws -> FileHandle {
+    _ = try metadata(disposables, directory: true)
+    let fd = open(disposables.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    try check(fd >= 0, "Cannot open verifier storage.")
+    let lease = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    try check(flock(fd, LOCK_EX | LOCK_NB) == 0, "Another instance manages disposable machines.")
+    for folder in try FileManager.default.contentsOfDirectory(
+      at: disposables, includingPropertiesForKeys: nil)
+    {
+      guard (try? metadata(folder, directory: true)) != nil,
+        let machine = try? load(Machine.self, at: folder.appending(path: "machine.json")),
+        machine.ephemeral == true
+      else { continue }
+      let name = folder.lastPathComponent
+      if machine.id.uuidString == name {
+        try? discard(machine)  // Never remove a locked or unrecognized machine.
+      } else if name.hasPrefix(".partial-"), UUID(uuidString: String(name.dropFirst(9))) != nil {
+        try FileManager.default.removeItem(at: folder)
+      }
+    }
+    return lease
   }
 
   static func delete(

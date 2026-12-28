@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.1.0 · Unreleased
+## 0.2.0 · Build 2
+
+- Added the bundled `saos-mac` CLI and the private `saos-control/v1` socket for SuperQode. Local control is enabled by default. Use the sidebar switch to turn it off.
+- Added command execution over pinned VSOCK SSH with streamed output, standard input, timeouts and cancellation on disconnect.
+- Added project snapshot import, cumulative Git diffs and disposable verifier machines with startup and shutdown cleanup.
+- Verified the offline workflow with SuperQode and a v0.6.1 guest on Apple silicon, including a 128 MiB archive transfer.
+
+## 0.1.0 · Build 1
 
 - Added a SwiftUI manager for independent Apple Silicon machines with persistent EFI state, resource selection, an offline default and opt-in Apple NAT.
 - Added local Apple RAW import, public release download support, checks for compressed and expanded SHA-256 digests, sparse expansion, cancellation and progress reporting.

@@ -64,6 +64,28 @@ The program prints **5050**. Choose **Restart**, reconnect and run just the last
 
 Run `saos space list` to find your projects or `saos setup` to explore optional coding agents. See the [illustrated walkthrough](docs/mac.md) for terminal sessions, image imports and troubleshooting.
 
+## Local control in v0.2.0
+
+Build from source for the new CLI. The published v0.1.0 DMG does not include it yet. Open the app, leave **Local control** enabled in the sidebar and use the machine ID from `list`.
+
+```sh
+export PATH="$PWD/dist/SuperagentOS.app/Contents/MacOS:$PATH"
+saos-mac ping
+saos-mac list
+machine="REPLACE_WITH_MACHINE_ID"
+saos-mac status "$machine"
+saos-mac start "$machine"
+saos-mac exec "$machine" -- saos info
+saos-mac exec "$machine" --space demo --timeout 30 -- python3 total.py
+saos-mac stop "$machine"
+```
+
+The Python example uses the `demo` space created above. Pipe input to `exec` for noninteractive commands. The CLI streams stdout and stderr and returns the guest exit status. Use **Connect** for an interactive terminal.
+
+Local control is on by default. **Other processes running under your Mac account can run guest commands** while it is active. Turning it off closes the socket, cancels in-flight work and removes disposable verifiers. Persistent machines remain available in the app.
+
+SuperQode can connect directly to `~/Library/Application Support/SuperagentOS/control.sock` or use `SAOS_TRANSPORT=saos-mac` with the CLI on `PATH`. The [control protocol](docs/ARCHITECTURE.md#private-local-control) supports explicit project snapshots and cumulative patches without mounting Mac folders.
+
 ## How the Mac app works
 
 The SwiftUI app uses Apple’s Virtualization framework to boot ARM64 Linux. Each machine has its own writable disk, EFI state and SSH identity. The integrated SwiftTerm terminal connects over a virtual socket (VSOCK), so SSH works without a network adapter or a listening TCP port on your Mac.
@@ -162,12 +184,9 @@ The debug self-test uses a temporary library and a disposable guest without a ne
 - **Releases** · [Mac downloads](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases) · [Changelog](CHANGELOG.md) · [Development policy](CONTRIBUTING.md)
 - **Licensing** · [Apache 2.0](LICENSE) for the Mac app · [MIT](Assets/SwiftTerm-LICENSE.txt) for [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99.6. The OS and its packages carry their own notices.
 
-## What's Next (v0.2.0 Roadmap)
+## What's next
 
-- **Host CLI over private VSOCK (`saos-mac`)**. Run `saos-mac exec <machine> -- <command>` from Mac Terminal or SuperQode for Mac. The CLI will use a private Unix control socket (`0700`) owned by the running `SuperagentOS.app`. The app will forward commands to the offline guest over VSOCK with no network adapter or open TCP ports.
-- **Explicit offline repo sync (`saos-mac push` / `saos-mac pull`)**. Transfer Git repositories and verified diffs between macOS and `/work/<space>` without sharing host directories.
-- **Mac-side Credential Broker and `/mcp` (MCPFS) bridge**. Keep API keys and MCP server tokens on macOS while offline Linux guests invoke approved tools through `/mcp`.
-- **SuperQode + SuperagentOS integration**. Launch and orchestrate persistent SuperagentOS Agent Spaces directly from SuperQode for Mac.
+Planned work includes direct `saos-mac push` and `pull` commands, a Mac credential broker and an MCPFS bridge for approved tools. The current CLI does not forward host credentials.
 
 ## State of the App
 

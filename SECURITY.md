@@ -4,6 +4,7 @@ Use a private channel to report vulnerabilities to Superagentic AI. Include the 
 
 ## Before running a guest
 
+- In v0.2.0, **Local control** is on by default. Any process running under your Mac account can issue guest commands, read project data and request disposable machines with NAT. Turn it off in the sidebar if you do not want this access. The socket checks the user ID, not the identity of the calling app.
 - The public download checks both SHA-256 values against the release digests embedded in the app. Local imports rely on the manifest you select. Obtain both files directly from a trusted OS release.
 - Use **Offline** for untrusted work. The guest has no NIC in this mode. The host still initiates management over VSOCK. **Online** adds Apple NAT, which can permit access to Mac services and the LAN.
 - Assume the guest can obtain root and control its entire console and terminal output. Virtualization and terminal emulation have a residual attack surface. The app configures no directory shares, host TCP listeners, SSH agent forwarding, automatic clipboard transfer or credential broker.

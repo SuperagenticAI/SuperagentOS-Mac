@@ -14,6 +14,8 @@ The SwiftUI manager owns local machines and SSH terminals. SuperagentOS owns age
 | [Devices](../Sources/Devices.swift) | Virtualization.framework EFI, disk, serial console, entropy, VSOCK and optional NAT |
 | [Storage](../Sources/Storage.swift) and [seed](../Sources/Seed.swift) | Filesystem checks, disk locks, host identity and FAT16 enrollment |
 | [SSH](../Sources/SSH.swift) and [terminal](../App/Terminal.swift) | One-shot local relay, dedicated Apple OpenSSH client, SwiftTerm and PTY sizing |
+| [Control server](../Sources/Service/ControlServer.swift) and [workspace actions](../App/Control.swift) | Authenticated local requests, machine transitions and disposable verifier lifecycle |
+| [CLI](../CLI/main.swift) and [wire format](../Sources/ControlWire/Wire.swift) | Direct commands and the SuperQode NDJSON adapter |
 
 ## Apple image contract
 
@@ -49,6 +51,26 @@ The host opens a VSOCK connection to that VM and bridges it to one SSH client th
 
 The terminal uses the plain SwiftTerm view and a separate PTY process. It passes `TERM=xterm-256color` and `COLORTERM=truecolor` to the guest shell. Grid changes update the PTY size. The app denies OSC 52 reads and writes and Kitty clipboard permissions, suppresses host link actions and ignores guest title, directory and iTerm callbacks. Copy on selection is off. Explicit manual copy and paste remain user actions.
 
+## Private local control
+
+The v0.2.0 app listens on an owner-only Unix stream socket at `~/Library/Application Support/SuperagentOS/control.sock`. Set `SAOS_MAC_CONTROL_SOCK` in both processes to select a different absolute path. Use a private directory (0700) and socket (0600). Both endpoints check file type, ownership, permissions and peer UID. A stale socket is replaced only after connection refusal and an identity check. The sidebar switch persists across launches.
+
+`saos-control/v1` uses one UTF-8 JSON request per connection. Each object ends with LF. Send `protocol`, UUID `id`, `op` and object `params`. Keep the connection open through the terminal response. Every progress or base64 stdout/stderr event and the final result or error echoes the ID. The CLI's `control` subcommand bridges this stream over standard I/O. Requests are capped at 180 MiB and responses at 128 MiB.
+
+| Operations | Behavior |
+| --- | --- |
+| `ping`, `list`, `status` | Report the app and image versions, machine IDs, resources, power and network mode. |
+| `start`, `stop` | Wait for authenticated SSH readiness or a confirmed VM stop. Network mode stays fixed. |
+| `exec` | Pass argv and input as data to the [guest supervisor](../Guest/control_guest.py) over [pinned SSH](../Sources/Service/GuestSession.swift) on VSOCK port 22. Only LANG, LC_ALL, TERM and NO_COLOR may override the clean guest environment. Timeout or client EOF stops the process group. |
+| `push_bundle`, `pull_diff` | Import up to 128 MiB of regular files into an empty space, pin the guest's `quorum-base` commit on the Mac and return the cumulative staged patch, paths, checkpoints and recent command traces. Treat guest output as untrusted. |
+| `ephemeral_create`, `ephemeral_destroy` | Clone the pinned Apple image into a flagged machine under `Ephemeral/`. Only disposable IDs are eligible for destruction. Disconnect before delivery, disabling control and app quit trigger cleanup. Startup recovery skips locked or unrecognized records. |
+
+Any process with the user's UID can use this interface, including to request an online disposable VM. Keep local control off when that access is unwanted. Commands do not inherit the Mac environment. No TCP listener, SSH agent forwarding or host directory mount is required.
+
 ## Validation scope
+
+After `scripts/app.sh debug`, run `~/oss/superqode/.venv/bin/python -B -u Tests/control_live.py` with the official v0.6.1 image already cached. The test clones only the base image into a private temporary home and exercises both SuperQode transports offline. Set `SAOS_TEST_LARGE=1` to include a 128 MiB gzip transfer.
+
+On an M4 Max, the v0.2.0 debug build reached authenticated SSH in 3.93 s from the start request. The offline run verified streamed output, timeout and disconnect cleanup, checkpoint overlays, cumulative diffs across restart, the full transfer limit and disposable recovery. The clean guest reported no configured Codex seat. No vendor login or online workload was tested.
 
 The [debug test](../App/SelfTest.swift) runs in an isolated temporary library. The [full-size import fixture](../App/ImportFixture.swift) exercises storage without a guest. Terminal coverage includes input, truecolor, remote PTY resize and split OSC 52 sequences. The [M4 Max validation](BENCHMARKS.md) covers the live public download, EFI, offline VSOCK SSH, setup and persistence. The full range of supported macOS versions and third-party clients has not been tested. Only the historical Stage 1 test used NAT.

@@ -11,6 +11,14 @@ final class Workspace: ObservableObject {
   @Published var newMachine = false
   @Published var importImage = false
   @Published var quitting = false
+  @Published var controlEnabled = false
+  @Published var controlActive = false
+  let server = ControlServer()
+  var disposableLease: FileHandle?
+  var disposable: [UUID: Runtime] = [:]
+  var removals: [UUID: Task<Void, Error>] = [:]
+  var changing = Set<UUID>()
+  var syncing = Set<String>()
   var began = Date()
   private var task: Task<Void, Never>?
   private var job: UUID?
@@ -111,19 +119,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   let workspace = Workspace()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    #if DEBUG
+      if CommandLine.arguments.contains("--control-test") {
+        Task { await workspace.runControlFixture() }
+        return
+      }
+    #endif
     NSApp.setActivationPolicy(.regular)
     NSApp.activate(ignoringOtherApps: true)
     #if DEBUG
       if CommandLine.arguments.contains("--self-test") {
         Task { await SelfTest.run(workspace) }
+        return
       }
     #endif
+    workspace.launchControl()
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    let live = workspace.items.filter { $0.power != .stopped }
-    if live.isEmpty && workspace.work == nil { return .terminateNow }
+    var live = workspace.items.filter { $0.power != .stopped }
     guard !workspace.quitting else { return .terminateLater }
+    if live.isEmpty && workspace.work == nil {
+      workspace.quitting = true
+      workspace.stopControl()
+      if workspace.controlDrained { return .terminateNow }
+      Task { await finishQuit(sender, live: []) }
+      return .terminateLater
+    }
     let alert = NSAlert()
     alert.messageText = "Shut down and quit?"
     alert.informativeText =
@@ -132,31 +154,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     alert.addButton(withTitle: "Cancel")
     guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
     workspace.quitting = true
+    workspace.stopControl()
     workspace.cancel()
+    // Commands may have arrived while AppKit was running the confirmation dialog.
+    live = workspace.items.filter { $0.power != .stopped }
     live.forEach {
       $0.cancelRestart()
       $0.stop()
     }
-    Task {
-      for _ in 0..<240 {
-        if let stalled = live.first(where: \.canForceStop) {
-          self.workspace.selection = stalled.id
-          self.workspace.quitting = false
-          sender.reply(toApplicationShouldTerminate: false)
-          return
-        }
-        if self.workspace.work == nil && live.allSatisfy({ $0.power == .stopped }) {
-          sender.reply(toApplicationShouldTerminate: true)
-          return
-        }
-        try? await Task.sleep(for: .milliseconds(250))
-      }
-      self.workspace.quitting = false
-      self.workspace.error =
-        "Shutdown is taking longer than expected. The app will stay open to protect your disks."
-      sender.reply(toApplicationShouldTerminate: false)
-    }
+    Task { await finishQuit(sender, live: live) }
     return .terminateLater
+  }
+
+  private func finishQuit(_ sender: NSApplication, live: [Runtime]) async {
+    for _ in 0..<240 {
+      if let stalled = live.first(where: \.canForceStop) {
+        self.workspace.selection = stalled.id
+        self.workspace.quitting = false
+        workspace.resumeControl()
+        sender.reply(toApplicationShouldTerminate: false)
+        return
+      }
+      if workspace.controlDrained && self.workspace.work == nil
+        && live.allSatisfy({ $0.power == .stopped })
+      {
+        sender.reply(toApplicationShouldTerminate: true)
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(250))
+    }
+    self.workspace.quitting = false
+    workspace.resumeControl()
+    self.workspace.error =
+      "Shutdown is taking longer than expected. The app will stay open to protect your disks."
+    sender.reply(toApplicationShouldTerminate: false)
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    workspace.server.stop()
   }
 }
 

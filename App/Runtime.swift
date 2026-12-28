@@ -212,6 +212,22 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.probe(generation) }
   }
 
+  func controlChannel() async throws -> VZVirtioSocketConnection {
+    guard power == .running, let device = vm?.socketDevices.first as? VZVirtioSocketDevice else {
+      throw Failure("Machine is not running.")
+    }
+    let generation = boot
+    let channel: VZVirtioSocketConnection = try await withCheckedThrowingContinuation {
+      continuation in
+      device.connect(toPort: 22) { continuation.resume(with: $0) }
+    }
+    guard generation == boot, power == .running, !Task.isCancelled else {
+      channel.close()
+      throw Failure("Machine stopped.")
+    }
+    return channel
+  }
+
   func connect() {
     guard power == .running, let device = vm?.socketDevices.first as? VZVirtioSocketDevice else {
       return
@@ -275,18 +291,33 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
 
   // Called only after explicit confirmation. Keep the lock until VZ confirms a terminal state.
   func forceStop() {
-    guard canForceStop, power == .stopping, let vm else { return }
+    guard canForceStop, power == .stopping else { return }
+    stopImmediately()
+  }
+
+  // A discarded verifier may still be in EFI and unable to handle ACPI shutdown.
+  func abortDisposable() {
+    guard machine.ephemeral == true, vm?.canStop == true else { return }
+    if power != .stopping { awaitShutdown() }
+    stopImmediately()
+  }
+
+  private var stoppingImmediately = false
+  private func stopImmediately() {
+    guard let vm, !stoppingImmediately else { return }
     guard vm.canStop else {
       issue = "The virtual machine is changing state. Wait for shutdown to finish or try again."
       return
     }
     canForceStop = false
+    stoppingImmediately = true
     restartRequested = false
     issue = nil
     stage = "Forcing shutdown"
     let generation = boot
     vm.stop { [weak self] error in
       guard let self, self.boot == generation, let current = self.vm else { return }
+      self.stoppingImmediately = false
       if let error, current.state != .stopped {
         if current.state == .error {
           self.finished(error.localizedDescription)
@@ -304,6 +335,7 @@ final class Runtime: NSObject, ObservableObject, @preconcurrency VZVirtualMachin
   func cancelRestart() { restartRequested = false }
 
   private func finished(_ error: String?) {
+    stoppingImmediately = false
     let restart = restartRequested && error == nil
     restartRequested = false
     if canForceStop { issue = nil }

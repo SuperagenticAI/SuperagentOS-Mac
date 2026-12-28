@@ -7,6 +7,7 @@ mode=${1:-debug}
 [[ $mode == debug || $mode == release ]] || exit 2
 mkdir -p dist
 swift build --disable-automatic-resolution -c "$mode" --product SuperagentOS
+swift build --disable-automatic-resolution -c "$mode" --product saos-mac
 folder=dist
 if [[ $mode == release ]]; then folder=dist/release; fi
 app="$folder/SuperagentOS.app"
@@ -15,6 +16,9 @@ xcrun swift -module-cache-path "$PWD/.build/cache" scripts/icon.swift
 iconutil --convert icns .build/SuperagentOS.iconset -o "$app/Contents/Resources/SuperagentOS.icns"
 cp Assets/Info.plist "$app/Contents/"
 cp Assets/SuperagentOS.svg Assets/SwiftTerm-LICENSE.txt LICENSE "$app/Contents/Resources/"
+cp Guest/control_guest.py "$app/Contents/Resources/"
+install -m 755 ".build/$mode/saos-mac" "$app/Contents/MacOS/saos-mac"
+codesign --force --sign - "$app/Contents/MacOS/saos-mac"
 cp ".build/$mode/SuperagentOS" "$app/Contents/MacOS/.SuperagentOS.new"
 mv -f "$app/Contents/MacOS/.SuperagentOS.new" "$app/Contents/MacOS/SuperagentOS"
 codesign --force --sign - --entitlements scripts/virtualization.plist "$app"
