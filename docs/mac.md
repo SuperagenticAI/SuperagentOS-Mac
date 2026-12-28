@@ -1,6 +1,6 @@
 ---
 title: macOS on Apple silicon
-description: Install SuperagentOS on Apple silicon, download the verified v0.6.1 ARM64 image automatically and run an Agent Space offline across restarts.
+description: Install SuperagentOS v0.2.0 on Apple silicon, create an offline v0.6.1 Linux machine and run commands from Mac Terminal with saos-mac.
 ---
 
 # Run SuperagentOS on Apple silicon
@@ -10,7 +10,7 @@ runs an ARM64 Linux guest on your Mac using Apple’s Virtualization framework.
 Each machine has its own disk and SSH identity. You can use the integrated
 terminal to run code offline and keep projects in `/work` across restarts.
 
-**Mac app v0.1.0 · Guest OS v0.6.1**
+**[Mac app v0.2.0](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/tag/v0.2.0) · Build 2 · Alpha · Guest OS v0.6.1**
 
 Choose **Create Machine** and **Create & Start**. On a new installation the
 Mac downloads the [official v0.6.1 Apple image](https://github.com/SuperagenticAI/SuperagentOS/releases/tag/v0.6.1)
@@ -30,18 +30,22 @@ including shutdown took **3.98 s**. See the
 
 ## Install the app
 
-Use an Apple silicon Mac running macOS 14 or later. For the signed,
-notarized build, download `SuperagentOS-0.1.0-arm64.dmg` and its
-`.sha256` file from [Mac releases](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases).
-In Terminal, open the folder with both files and run the following command.
+Use an Apple silicon Mac running macOS 14 or later. If you are upgrading,
+stop your machines, back up important machine directories and quit the app
+before replacing it.
+
+Download the [Apple-notarized DMG](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.2.0/SuperagentOS-0.2.0-arm64.dmg)
+and its [SHA-256 checksum](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases/download/v0.2.0/SuperagentOS-0.2.0-arm64.dmg.sha256)
+into the same folder. Open Terminal in that folder and run the following command.
 
 ```sh
-shasum -a 256 -c SuperagentOS-0.1.0-arm64.dmg.sha256
+shasum -a 256 -c SuperagentOS-0.2.0-arm64.dmg.sha256
 ```
 
 After the check prints `OK`, open the DMG, drag **SuperagentOS** into
-**Applications**, eject the DMG and open the app. The installer contains
-the Mac app. The Linux disk is a separate download.
+**Applications**, eject the DMG and open the app. The Mac app includes
+the [`saos-mac` CLI](#run-commands-from-mac-terminal). The Linux disk is
+a separate download.
 
 ### Build from source
 
@@ -135,6 +139,48 @@ python3 /work/demo/total.py
 A second `5050` confirms that the file survived the restart. Use
 `saos space list` to find your projects.
 
+## Run commands from Mac Terminal
+
+Keep **SuperagentOS** open with **Local control** enabled in the sidebar.
+Run these commands in **Terminal on your Mac**. The first line adds the
+bundled CLI to the current shell session.
+
+```sh
+export PATH="/Applications/SuperagentOS.app/Contents/MacOS:$PATH"
+saos-mac ping
+saos-mac list
+```
+
+`ping` reports the app version, OS version and `saos-control/v1` protocol.
+Copy the `id` from `list` for the machine you used above. Substitute it for
+`REPLACE_WITH_MACHINE_ID` in the next example.
+
+```sh
+machine="REPLACE_WITH_MACHINE_ID"
+saos-mac status "$machine"
+saos-mac start "$machine"
+saos-mac exec "$machine" -- saos info
+saos-mac exec "$machine" --space demo --timeout 30 -- python3 total.py
+```
+
+The last command runs in `/work/demo` and prints `5050` on your Mac.
+The app uses SSH over VSOCK, so the guest can stay offline. To shut it
+down when you finish, run `saos-mac stop "$machine"`.
+
+### Local control and SuperQode
+
+**Local control is on by default.** Processes running under your Mac
+account can run guest commands, read project data and request disposable
+machines with NAT. Turn it off in the sidebar to close the socket, cancel
+active requests and clean up disposable machines. Your persistent machines
+remain available in the app.
+
+SuperQode can use the private socket at
+`~/Library/Application Support/SuperagentOS/control.sock`. To use the CLI
+instead, launch SuperQode with `SAOS_TRANSPORT=saos-mac` and `saos-mac` on
+its `PATH`. The [control protocol](https://github.com/SuperagenticAI/SuperagentOS-Mac/blob/main/docs/ARCHITECTURE.md#private-local-control)
+can transfer project snapshots and return Git diffs without sharing a Mac folder.
+
 ## Work in the terminal
 
 Run `saos setup` to review optional tools. At the first prompt, type `skip`
@@ -177,6 +223,8 @@ leaves machine data in place.
 
 | Symptom | What to do |
 | --- | --- |
+| Terminal cannot find `saos-mac` | Confirm v0.2.0 is in Applications and repeat the [PATH command](#run-commands-from-mac-terminal) in the current shell. |
+| `saos-mac ping` cannot connect | Open SuperagentOS under the same Mac account and check **Local control** in the sidebar. |
 | The download fails | Check internet access on the Mac. Retry **Download** or import the official pair locally. The guest can remain offline. |
 | SHA-256 verification fails | Discard the suspect download. If the published values differ from those pinned by the app, stop and check for a release advisory. |
 | First boot ends without a trusted host key | Keep the failed disk for inspection. Create a new machine from a verified template. Enrollment is one-time. |
