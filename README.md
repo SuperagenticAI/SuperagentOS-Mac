@@ -162,6 +162,13 @@ The debug self-test uses a temporary library and a disposable guest without a ne
 - **Releases** · [Mac downloads](https://github.com/SuperagenticAI/SuperagentOS-Mac/releases) · [Changelog](CHANGELOG.md) · [Development policy](CONTRIBUTING.md)
 - **Licensing** · [Apache 2.0](LICENSE) for the Mac app · [MIT](Assets/SwiftTerm-LICENSE.txt) for [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99.6. The OS and its packages carry their own notices.
 
+## What's Next (v0.2.0 Roadmap)
+
+- **Host CLI over private VSOCK (`saos-mac`)**. Run `saos-mac exec <machine> -- <command>` from Mac Terminal or SuperQode for Mac. The CLI will use a private Unix control socket (`0700`) owned by the running `SuperagentOS.app`. The app will forward commands to the offline guest over VSOCK with no network adapter or open TCP ports.
+- **Explicit offline repo sync (`saos-mac push` / `saos-mac pull`)**. Transfer Git repositories and verified diffs between macOS and `/work/<space>` without sharing host directories.
+- **Mac-side Credential Broker and `/mcp` (MCPFS) bridge**. Keep API keys and MCP server tokens on macOS while offline Linux guests invoke approved tools through `/mcp`.
+- **SuperQode + SuperagentOS integration**. Launch and orchestrate persistent SuperagentOS Agent Spaces directly from SuperQode for Mac.
+
 ## State of the App
 
 The Mac app is in **alpha**. Use it for development and testing. Back up important machine directories before upgrading and [report security issues privately](SECURITY.md).
